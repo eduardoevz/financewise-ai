@@ -1,28 +1,34 @@
-<div align="center">
+**FinanceWise AI**
 
-# FinanceWise AI
+# De tus estados financieros a una decisión clara
 
-**Convierte tus estados financieros en decisiones que puedes explicar.**
+Compara dos períodos, detecta qué cambió en tu negocio y exporta un informe para compartirlo.
 
-Importa un Excel, compara dos períodos y explora qué cambió en la liquidez, la rentabilidad y el flujo de efectivo. Todo en un panel en español.
+[**Descargar ZIP**](https://github.com/eduardoevz/financewise-ai/archive/refs/heads/main.zip) · [Probar con el Excel de ejemplo](https://github.com/eduardoevz/financewise-ai/raw/refs/heads/main/Ejemplo_Analisis_Financiero.xlsx)
 
-[**↓ Descargar ZIP**](https://github.com/eduardoevz/financewise-ai/archive/refs/heads/main.zip) · [Instalación local](#instalación-local) · [Excel de ejemplo](./Ejemplo_Analisis_Financiero.xlsx)
-
-`12 módulos de análisis` · `Excel, CSV y foto` · `Informes exportables`
-
-</div>
-
-![Cascada DuPont de FinanceWise AI con el aporte del margen, la rotación de activos y el apalancamiento a la variación del ROE](docs/assets/analisis-financiero.png)
-
-*Captura de la aplicación con los datos ficticios de Comercial Mirador, incluidos en el Excel de ejemplo.*
+![Monitor en perspectiva con el gráfico DuPont de FinanceWise AI sobre un fondo azul noche con luces cian y esmeralda](docs/assets/portada-financewise.webp)
 
 ## Del archivo al informe
 
-1. **Carga tus estados.** Usa un archivo `.xlsx`, `.xls` o `.csv`, ingresa las cifras manualmente o usa la extracción por foto con Gemini.
-2. **Revisa el cuadre.** Confirma las cuentas detectadas, sus importes y los dos períodos antes de guardar. Puedes corregir la clasificación en pantalla.
-3. **Explica los cambios.** Compara indicadores, revisa el diagnóstico y exporta el informe para compartirlo.
+Las capturas usan los datos ficticios de Comercial Mirador incluidos en el Excel de ejemplo.
 
-![Vista de importación de FinanceWise AI con el balance y el estado de resultados del Excel de ejemplo](docs/assets/importacion-excel.png)
+### 1. Carga tus estados financieros
+
+Importa un archivo Excel o CSV, ingresa las cifras a mano o escanea una foto.
+
+![Panel de carga con las opciones de entrada manual, importación de Excel y escaneo de fotos](docs/assets/panel-financewise.png)
+
+### 2. Valida el balance
+
+Comprueba que el balance cuadre y corrige la clasificación de las cuentas antes de guardar.
+
+![Validación del balance general con el estado Balance Cuadrado y los importes de ambos períodos](docs/assets/importacion-excel.png)
+
+### 3. Explica qué cambió con DuPont
+
+Consulta cuánto aportaron el margen neto, la rotación de activos y el apalancamiento al cambio en el ROE.
+
+![Gráfico de cascada DuPont con el ROE de ambos períodos y el aporte de sus tres factores](docs/assets/analisis-financiero.png)
 
 ## Qué puedes analizar
 
@@ -30,8 +36,6 @@ Importa un Excel, compara dos períodos y explora qué cambió en la liquidez, l
 - **Operación y caja.** Punto de equilibrio, origen y aplicación de fondos y flujo de efectivo por método directo e indirecto.
 - **Planeación.** Presupuestos, estados proforma y fondos externos requeridos.
 - **Seguimiento.** Inventario con kárdex, presupuesto personal, historial de reportes y exportación a Excel, Word y PDF.
-
-![Panel inicial de FinanceWise AI con las opciones para importar un Excel, capturar datos manualmente y escanear una foto](docs/assets/panel-financewise.png)
 
 ## Instalación local
 
@@ -47,7 +51,7 @@ npm run dev
 Si descargaste el ZIP, empieza en `npm ci` desde la carpeta que descomprimiste. Abre [localhost:3000](http://localhost:3000) y prueba el [Excel de ejemplo](./Ejemplo_Analisis_Financiero.xlsx). Trae un balance general y un estado de resultados para comparar **2025 y 2024** en córdobas.
 
 <details>
-<summary><strong>Configurar Firebase y Gemini</strong></summary>
+<summary><strong>Configurar Firebase</strong></summary>
 
 Para guardar datos en tu propio proyecto, habilita **Authentication con correo y contraseña** y **Cloud Firestore**. Crea un archivo `.env.local` en la raíz con estos campos y completa la configuración de tu app web de Firebase.
 
@@ -58,10 +62,7 @@ NEXT_PUBLIC_FIREBASE_PROJECT_ID=
 NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=
 NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=
 NEXT_PUBLIC_FIREBASE_APP_ID=
-GEMINI_API_KEY=
 ```
-
-Configura `GEMINI_API_KEY` para generar diagnósticos y extraer cifras desde fotos. Puedes obtenerla en [Google AI Studio](https://aistudio.google.com/app/apikey).
 
 Publica las reglas en **tu propio proyecto** con su ID explícito.
 
@@ -69,7 +70,20 @@ Publica las reglas en **tu propio proyecto** con su ID explícito.
 npx firebase-tools deploy --only firestore:rules --project TU_PROYECTO
 ```
 
-Las reglas incluidas limitan el acceso a los documentos a su cuenta propietaria. El navegador usa la configuración web de Firebase. Mantén la clave de Gemini y cualquier archivo del SDK de administración fuera de Git.
+Las reglas incluidas limitan el acceso a los documentos a su cuenta propietaria. El navegador usa la configuración web de Firebase. Mantén cualquier archivo del SDK de administración fuera de Git.
+
+</details>
+
+<details>
+<summary><strong>Configurar Gemini</strong></summary>
+
+Para generar diagnósticos y extraer cifras desde fotos, obtén una clave en [Google AI Studio](https://aistudio.google.com/app/apikey) y agrégala al archivo `.env.local`.
+
+```dotenv
+GEMINI_API_KEY=
+```
+
+Mantén la clave de Gemini fuera de Git.
 
 </details>
 
