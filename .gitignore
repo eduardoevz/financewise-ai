@@ -1,4 +1,4 @@
-﻿# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
 # dependencies
 /node_modules
@@ -42,6 +42,9 @@ next-env.d.ts
 !.env.example
 
 # firebase
+/finanzas-app-sdk.json
 firebase-debug.log
 firestore-debug.log
 cloudflared.exe
+# Local Netlify folder
+.netlify
