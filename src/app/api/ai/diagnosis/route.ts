@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { authenticate, aiErrorResponse, readBody, RequestError, reserveRequest, simulatedProvider } from '@/ai/server-access';
+import { authenticate, aiErrorResponse, readBody, readReport, RequestError, reserveRequest, simulatedProvider } from '@/ai/server-access';
 import { calculateAllRatios, calculateBreakEven, calculateLeverage, calculateEAF, calculateEFE } from '@/lib/finance-calculations';
 
 export const runtime = 'nodejs';
@@ -11,11 +11,10 @@ export async function POST(request: Request) {
     const context = await authenticate(request);
     const body = requestSchema.safeParse(await readBody(request, 1024));
     if (!body.success) throw new RequestError(400, 'El identificador del reporte no es válido.');
-    const document = await context.db.collection('usuarios').doc(context.uid).collection('reportes').doc(body.data.reportId).get();
-    if (!document.exists) throw new RequestError(404, 'El reporte no está disponible.');
-    const report = document.data()!;
-    const balance = periodPair.safeParse(report.balanceSheet ?? report.estadosFinancieros?.balanceSheet);
-    const income = periodPair.safeParse(report.incomeStatement ?? report.estadosFinancieros?.incomeStatement);
+    const report = await readReport(context, body.data.reportId);
+    if (!report) throw new RequestError(404, 'El reporte no está disponible.');
+    const balance = periodPair.safeParse(report.balanceSheet);
+    const income = periodPair.safeParse(report.incomeStatement);
     if (!balance.success || !income.success) throw new RequestError(422, 'El reporte tiene estados financieros incompletos.');
     const financialData = { balanceSheet: balance.data, incomeStatement: income.data };
     if (JSON.stringify(financialData).length > 128 * 1024) throw new RequestError(413, 'El reporte supera el tamaño permitido para IA.');

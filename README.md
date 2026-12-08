@@ -129,7 +129,7 @@ Gemini permite solicitar diagnósticos con IA y extraer cifras de fotos. Los cá
 <details>
 <summary><strong>Configurar Gemini</strong></summary>
 
-Las rutas de IA verifican la sesión con Firebase Admin. Configura credenciales de aplicación de Google del mismo proyecto en el servidor, por ejemplo mediante `GOOGLE_APPLICATION_CREDENTIALS` en local. Para habilitar Gemini, obtén una clave en [Google AI Studio](https://aistudio.google.com/app/apikey) y agrégala al archivo `.env.local`.
+Las rutas de IA verifican la sesión con Firebase Auth y consultan Firestore con el token del usuario. Para habilitar Gemini, obtén una clave en [Google AI Studio](https://aistudio.google.com/app/apikey) y agrégala al archivo `.env.local`.
 
 ```dotenv
 GEMINI_API_KEY=

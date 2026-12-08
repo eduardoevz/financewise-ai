@@ -65,6 +65,12 @@ service cloud.firestore {
         && data.products is list && data.fechaActualizacion == request.time;
     }
 
+    function isValidAiQuota(data) {
+      return data.keys().hasOnly(['start', 'count'])
+        && data.start is timestamp
+        && data.count is int && data.count >= 1 && data.count <= 10;
+    }
+
     match /usuarios/{uid} {
       allow get: if isOwner(uid);
       allow create: if isOwner(uid) && isValidProfile(request.resource.data)
@@ -72,6 +78,20 @@ service cloud.firestore {
       // Registration may finish after another tab has recovered the profile.
       allow update: if isOwner(uid) && isValidProfile(request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre', 'areaDeTrabajo']);
+
+      match /cuotasIA/principal {
+        allow get: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidAiQuota(request.resource.data)
+          && request.resource.data.start == request.time && request.resource.data.count == 1;
+        allow update: if isOwner(uid) && isValidAiQuota(request.resource.data)
+          && (
+            (request.time < resource.data.start + duration.value(10, 'm')
+              && request.resource.data.start == resource.data.start
+              && request.resource.data.count == resource.data.count + 1)
+            || (request.time >= resource.data.start + duration.value(10, 'm')
+              && request.resource.data.start == request.time && request.resource.data.count == 1)
+          );
+      }
 
       match /reportes/{reportId} {
         allow get, list, delete: if isOwner(uid);

@@ -1,6 +1,5 @@
-import { applicationDefault, getApps, initializeApp } from 'firebase-admin/app';
+import { getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
 
 export const PHOTO_BYTES = 3 * 1024 * 1024;
 const LIMIT = 10;
@@ -8,15 +7,6 @@ const WINDOW_MS = 10 * 60 * 1000;
 
 export class RequestError extends Error {
   constructor(public status: number, message: string) { super(message); }
-}
-
-function adminApp() {
-  const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
-  if (getApps().length) return getApps()[0];
-  if (process.env.FIREBASE_AUTH_EMULATOR_HOST && process.env.FIRESTORE_EMULATOR_HOST && projectId?.startsWith('demo-')) {
-    return initializeApp({ projectId });
-  }
-  return initializeApp({ credential: applicationDefault(), projectId });
 }
 
 export function simulatedProvider() {
@@ -28,10 +18,78 @@ export function simulatedProvider() {
 export async function authenticate(request: Request) {
   const token = request.headers.get('authorization')?.match(/^Bearer ([^ ]+)$/i)?.[1];
   if (!token) throw new RequestError(401, 'Inicia sesión para usar IA.');
-  const app = adminApp();
+  const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'finanzasapp-7f3df';
+  const app = getApps()[0] ?? initializeApp({ projectId });
   const identity = await getAuth(app).verifyIdToken(token).catch(() => null);
-  if (!identity) throw new RequestError(401, 'Tu sesión expiró. Inicia sesión de nuevo.');
-  return { uid: identity.uid, db: getFirestore(app) };
+  if (!identity || !/^[A-Za-z0-9_-]{1,128}$/.test(identity.uid)) {
+    throw new RequestError(401, 'Tu sesión expiró. Inicia sesión de nuevo.');
+  }
+
+  const emulator = projectId.startsWith('demo-') ? process.env.FIRESTORE_EMULATOR_HOST : undefined;
+  const origin = emulator ? 'http://' + emulator : 'https://firestore.googleapis.com';
+  const database = 'projects/' + projectId + '/databases/(default)';
+  const base = origin + '/v1/' + database + '/documents';
+  return { base, database, token, uid: identity.uid };
+}
+
+type RequestContext = Awaited<ReturnType<typeof authenticate>>;
+
+interface FirestoreValue {
+  integerValue?: string | number;
+  doubleValue?: number;
+  timestampValue?: string;
+  mapValue?: { fields?: Record<string, FirestoreValue> };
+}
+
+interface FirestoreDocument {
+  updateTime: string;
+  fields?: Record<string, FirestoreValue>;
+}
+
+async function firestore(context: RequestContext, path: string, body?: unknown) {
+  return fetch(context.base + path, {
+    method: body ? 'POST' : 'GET',
+    cache: 'no-store',
+    headers: { Authorization: 'Bearer ' + context.token, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(8000),
+  });
+}
+
+async function getDocument(context: RequestContext, path: string): Promise<FirestoreDocument | null> {
+  const result = await firestore(context, path);
+  if (result.status === 404) return null;
+  if (result.status === 401) throw new RequestError(401, 'Tu sesión expiró. Inicia sesión de nuevo.');
+  if (!result.ok) throw new Error('No se pudo leer el documento en Firestore.');
+  return result.json();
+}
+
+function decodeStatement(value?: FirestoreValue) {
+  const fields = value?.mapValue?.fields;
+  if (!fields) return undefined;
+
+  function decodePeriod(period?: FirestoreValue) {
+    return Object.fromEntries(Object.entries(period?.mapValue?.fields ?? {}).map(([account, amount]) => [
+      account,
+      amount.integerValue === undefined ? amount.doubleValue : Number(amount.integerValue),
+    ]));
+  }
+
+  return {
+    periodoActual: decodePeriod(fields.periodoActual),
+    periodoAnterior: decodePeriod(fields.periodoAnterior),
+  };
+}
+
+export async function readReport(context: RequestContext, reportId: string) {
+  const document = await getDocument(context, '/usuarios/' + context.uid + '/reportes/' + reportId);
+  if (!document) return null;
+  const fields = document.fields ?? {};
+  const legacy = fields.estadosFinancieros?.mapValue?.fields;
+  return {
+    balanceSheet: decodeStatement(fields.balanceSheet ?? legacy?.balanceSheet),
+    incomeStatement: decodeStatement(fields.incomeStatement ?? legacy?.incomeStatement),
+  };
 }
 
 export async function readBody(request: Request, maxBytes: number): Promise<unknown> {
@@ -57,17 +115,30 @@ export async function readBody(request: Request, maxBytes: number): Promise<unkn
   }
 }
 
-export async function reserveRequest({ db, uid }: Awaited<ReturnType<typeof authenticate>>) {
-  const now = Date.now();
-  const quota = db.collection('cuotasIA').doc(uid);
-  return db.runTransaction(async (transaction) => {
-    const previous = (await transaction.get(quota)).data();
-    const active = previous && now - previous.start < WINDOW_MS;
-    const count = active ? previous.count : 0;
+export async function reserveRequest(context: RequestContext) {
+  const path = '/usuarios/' + context.uid + '/cuotasIA/principal';
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const current = await getDocument(context, path);
+    const start = Date.parse(current?.fields?.start?.timestampValue ?? '');
+    const active = current && Number.isFinite(start) && Date.now() - start < WINDOW_MS;
+    const count = active ? Number(current.fields?.count?.integerValue) : 0;
     if (count >= LIMIT) throw new RequestError(429, 'Alcanzaste el límite de IA. Intenta de nuevo en unos minutos.');
-    transaction.set(quota, { start: active ? previous.start : now, count: count + 1 });
-    return count + 1;
-  });
+
+    const response = await firestore(context, ':commit', {
+      writes: [{
+        update: {
+          name: context.database + '/documents' + path,
+          fields: { count: { integerValue: String(count + 1) } },
+        },
+        updateMask: { fieldPaths: ['count'] },
+        currentDocument: current ? { updateTime: current.updateTime } : { exists: false },
+        ...(!active && { updateTransforms: [{ fieldPath: 'start', setToServerValue: 'REQUEST_TIME' }] }),
+      }],
+    });
+    if (response.ok) return count + 1;
+    if (![400, 403, 409, 412].includes(response.status)) break;
+  }
+  throw new Error('No se pudo reservar la cuota de IA.');
 }
 
 export function aiErrorResponse(error: unknown) {
