@@ -1,8 +1,21 @@
 import type {NextConfig} from 'next';
+import buffer from 'buffer';
+
+// Polyfill for Node.js 26+ compatibility where SlowBuffer was removed
+if (!(buffer as any).SlowBuffer) {
+  (buffer as any).SlowBuffer = buffer.Buffer;
+}
 
 const nextConfig: NextConfig = {
   /* config options here */
-  allowedDevOrigins: ['https://*.cloudworkstations.dev'],
+  allowedDevOrigins: [
+    '*.trycloudflare.com',
+    'trycloudflare.com',
+    '*.loca.lt',
+    '192.168.1.182',
+    'localhost:3000',
+    '*.cloudworkstations.dev',
+  ],
   typescript: {
     ignoreBuildErrors: true,
   },
