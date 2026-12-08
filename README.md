@@ -67,6 +67,12 @@
 
 ---
 
+### Estados comparativos y módulos financieros
+
+Carga un libro con las hojas `Balance_General` y `Estado_Resultados`. Usa columnas de cuenta y dos años con importes numéricos. La aplicación reconoce el año más reciente como el período actual y valida el cuadre antes de guardar.
+
+El panel incorpora origen y aplicación de fondos, flujo de efectivo, planeación, estados proforma y síntesis cruzada. El presupuesto personal y el inventario se sincronizan por cuenta.
+
 ## 🔄 Flujo de Trabajo
 
 ```mermaid
@@ -176,6 +182,12 @@ financewise-ai/
 ```
 
 ---
+
+## Pruebas y configuración de Firebase
+
+- Ejecuta `npm run test:unit` para los cálculos y validaciones. Con el servidor de desarrollo activo, ejecuta `npm test` para la suite completa.
+- `firebase.json` apunta a las reglas locales de Firestore. Las reglas limitan cada perfil y sus subcolecciones a la cuenta propietaria.
+- En Windows, `iniciar_proyecto.bat` prepara el entorno local y `ejecutar_pruebas.bat` ejecuta la suite. El script opcional de túnel requiere `cloudflared.exe` junto al archivo.
 
 ## 👥 Equipo y Colaboradores
 
