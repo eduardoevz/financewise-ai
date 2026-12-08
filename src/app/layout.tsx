@@ -14,7 +14,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="es" suppressHydrationWarning translate="no" className="notranslate">
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link

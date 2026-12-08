@@ -56,11 +56,17 @@ export default {
           '5': 'hsl(var(--chart-5))',
         },
         palette: {
-          500: '#f74780',
-          400: '#fc6998',
-          300: '#fa8fb1',
-          200: '#ffc1d5',
-          100: '#ffe4ec',
+          950: '#041c40',
+          900: '#083266',
+          800: '#0037a3',
+          700: '#024ecc',
+          600: '#0265f0',
+          500: '#1d4ed8',
+          400: '#2563eb',
+          300: '#38bdf8',
+          200: '#60a5fa',
+          100: '#93c5fd',
+          50: '#eff6ff',
         },
         sidebar: {
           DEFAULT: 'hsl(var(--sidebar-background))',
@@ -72,6 +78,9 @@ export default {
           border: 'hsl(var(--sidebar-border))',
           ring: 'hsl(var(--sidebar-ring))',
         },
+      },
+      boxShadow: {
+        xs: '0 1px 2px 0 rgb(0 0 0 / 0.05)',
       },
       borderRadius: {
         lg: 'var(--radius)',

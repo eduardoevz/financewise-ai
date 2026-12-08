@@ -393,7 +393,7 @@ export default function PhotoUploadPage() {
                  <CardFooter className="flex justify-end">
                     <Button type="submit" disabled={!extractedData || isSubmitting}>
                         {isSubmitting ? <LoadingSpinner className="mr-2" /> : <div className="w-4 h-4 mr-2" />}
-                        Guardar y Analizar
+                        <span>Guardar y Analizar</span>
                         <Calculator size={16} className="ml-2" />
                     </Button>
                 </CardFooter>

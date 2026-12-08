@@ -388,7 +388,7 @@ export default function ManualUploadPage() {
                 <CardFooter className="flex justify-end">
                   <Button type="submit" disabled={loading}>
                     {loading && <LoadingSpinner className="mr-2" />}
-                    Guardar y Analizar
+                    <span>Guardar y Analizar</span>
                     <Calculator size={16} className="ml-2" />
                   </Button>
                 </CardFooter>

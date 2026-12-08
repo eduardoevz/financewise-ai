@@ -1,5 +1,15 @@
 import * as XLSX from 'xlsx';
-import type { AnalysisRow } from '@/lib/finance-calculations';
+import type {
+  AnalysisRow,
+  BudgetPlanningResult,
+  ProformaResult,
+  EFEDetailedResult,
+} from '@/lib/finance-calculations';
+import {
+  calculateEFEDetailed,
+  calculateBudgetPlanning,
+  calculateProformaStatements,
+} from '@/lib/finance-calculations';
 
 export interface ExportDataPayload {
   companyName?: string;
@@ -14,6 +24,9 @@ export interface ExportDataPayload {
   leverage: any;
   eaf?: any;
   efe?: any;
+  efeDetailed?: EFEDetailedResult | any;
+  budgetPlanning?: BudgetPlanningResult | any;
+  proforma?: ProformaResult | any;
   financialData?: any;
   analysisAI?: any;
 }
@@ -486,8 +499,258 @@ export function exportToExcel(data: ExportDataPayload) {
   const wsEAF = XLSX.utils.aoa_to_sheet(eafRows);
   XLSX.utils.book_append_sheet(wb, wsEAF, '6. Origen y Aplicacion');
 
-  // Trigger download of 6-sheet workbook
-  const filename = `Informe_Financiero_Integral_6_Modulos_${new Date().toISOString().slice(0, 10)}.xlsx`;
+  // ==========================================
+  // HOJA 7: FLUJO DE EFECTIVO (EFE)
+  // ==========================================
+  const efeData: EFEDetailedResult | null = data.efeDetailed || (data.financialData?.balanceSheet && data.financialData?.incomeStatement
+    ? calculateEFEDetailed(data.financialData.balanceSheet, data.financialData.incomeStatement)
+    : null);
+
+  const efeRows: any[] = [
+    ['7. ESTADO DE FLUJOS DE EFECTIVO (EFE - DIRECTO E INDIRECTO)'],
+    ['Empresa:', data.companyName || 'Empresa Analizada'],
+    ['Fecha:', data.reportDate || new Date().toLocaleDateString('es-ES')],
+    [''],
+    ['MÉTODO INDIRECTO (CONCILIACIÓN DESDE LA UTILIDAD NETA)'],
+    ['Actividad / Partida Contable', 'Monto ($)'],
+  ];
+
+  if (efeData) {
+    efeRows.push(['1. ACTIVIDADES DE OPERACIÓN', '']);
+    efeRows.push(['Utilidad Neta del Ejercicio', efeData.metodoIndirecto.utilidadNeta]);
+    efeRows.push(['(+) Ajustes por partidas que no requieren efectivo:', '']);
+    efeData.metodoIndirecto.ajustesPartidasNoEfectivo.forEach((aj: any) => {
+      efeRows.push([`   ${aj.cuenta}`, aj.monto]);
+    });
+    efeRows.push(['(+/-) Cambios en cuentas de capital de trabajo:', '']);
+    efeData.metodoIndirecto.operacion
+      .filter((op: any) => op.subcategoria === 'Capital de Trabajo')
+      .forEach((op: any) => {
+        efeRows.push([`   ${op.cuenta}`, op.monto]);
+      });
+    efeRows.push(['FLUJO NETO DE ACTIVIDADES DE OPERACIÓN', efeData.metodoIndirecto.totalOperacion]);
+    efeRows.push(['']);
+
+    efeRows.push(['2. ACTIVIDADES DE INVERSIÓN', '']);
+    efeData.metodoIndirecto.inversion.forEach((inv: any) => {
+      efeRows.push([`   ${inv.cuenta}`, inv.monto]);
+    });
+    efeRows.push(['FLUJO NETO DE ACTIVIDADES DE INVERSIÓN', efeData.metodoIndirecto.totalInversion]);
+    efeRows.push(['']);
+
+    efeRows.push(['3. ACTIVIDADES DE FINANCIAMIENTO', '']);
+    efeData.metodoIndirecto.financiamiento.forEach((fin: any) => {
+      efeRows.push([`   ${fin.cuenta}`, fin.monto]);
+    });
+    efeRows.push(['FLUJO NETO DE ACTIVIDADES DE FINANCIAMIENTO', efeData.metodoIndirecto.totalFinanciamiento]);
+    efeRows.push(['']);
+
+    efeRows.push(['4. CONCILIACIÓN DE EFECTIVO Y EQUIVALENTES', '']);
+    efeRows.push(['Efectivo y Equivalentes al Inicio del Período', efeData.resumen.efectivoInicioPeriodo]);
+    efeRows.push(['Aumento / (Disminución) Neto en Efectivo', efeData.resumen.aumentoNetoEfectivo]);
+    efeRows.push(['Efectivo y Equivalentes al Final del Período', efeData.resumen.efectivoFinalPeriodo]);
+
+    if (efeData.metodoDirecto) {
+      efeRows.push(['']);
+      efeRows.push(['MÉTODO DIRECTO (COBROS Y PAGOS MONETARIOS OPERATIVOS)']);
+      efeRows.push(['Concepto Monetario', 'Monto ($)']);
+      efeData.metodoDirecto.entradasOperacion?.forEach((ent: any) => {
+        efeRows.push([ent.cuenta, ent.monto]);
+      });
+      efeData.metodoDirecto.salidasOperacion?.forEach((sal: any) => {
+        efeRows.push([sal.cuenta, sal.monto]);
+      });
+      efeRows.push(['FLUJO NETO OPERATIVO (MÉTODO DIRECTO)', efeData.metodoDirecto.totalOperacionDirecto]);
+    }
+  } else {
+    efeRows.push(['No se suministraron datos suficientes para el EFE.', '']);
+  }
+
+  const wsEFE = XLSX.utils.aoa_to_sheet(efeRows);
+  XLSX.utils.book_append_sheet(wb, wsEFE, '7. Flujo de Efectivo');
+
+  // ==========================================
+  // HOJA 8: PLANEACIÓN Y PRESUPUESTOS MAESTROS
+  // ==========================================
+  const budgetData: BudgetPlanningResult | null = data.budgetPlanning || (data.financialData
+    ? calculateBudgetPlanning(data.financialData)
+    : null);
+
+  const budgetRows: any[] = [
+    ['8. PLANEACIÓN Y PRESUPUESTOS MAESTROS (PROYECCIÓN 4 TRIMESTRES)'],
+    ['Empresa:', data.companyName || 'Empresa Analizada'],
+    ['Fecha:', data.reportDate || new Date().toLocaleDateString('es-ES')],
+    [''],
+    ['A. PRESUPUESTO DE VENTAS PROYECTADAS'],
+    ['Trimestre', 'Ventas Contado ($)', 'Ventas Crédito ($)', 'Ventas Totales Proyectadas ($)'],
+  ];
+
+  if (budgetData) {
+    budgetData.presupuestoVentas.forEach((v) => {
+      budgetRows.push([v.periodo, v.ventasContado, v.ventasCredito, v.ventasTotales]);
+    });
+    budgetRows.push([
+      'TOTAL ANUAL PROYECTADO',
+      budgetData.presupuestoVentas.reduce((acc, v) => acc + v.ventasContado, 0),
+      budgetData.presupuestoVentas.reduce((acc, v) => acc + v.ventasCredito, 0),
+      budgetData.totalesAnuales.ventasTotales,
+    ]);
+
+    budgetRows.push(['']);
+    budgetRows.push(['B. PRESUPUESTO DE COMPRAS REQUERIDAS']);
+    budgetRows.push(['Trimestre', 'Costo de Ventas ($)', 'Inv. Final Deseado ($)', 'Necesidad Total ($)', 'Inv. Inicial ($)', 'Compras Requeridas ($)']);
+    budgetData.presupuestoCompras.forEach((c) => {
+      budgetRows.push([c.periodo, c.costoVentas, c.inventarioFinalDeseado, c.costoVentas + c.inventarioFinalDeseado, c.inventarioInicial, c.comprasRequeridas]);
+    });
+    budgetRows.push([
+      'TOTAL ANUAL COMPRAS',
+      budgetData.totalesAnuales.costoVentasTotal,
+      '—',
+      '—',
+      '—',
+      budgetData.totalesAnuales.comprasTotales,
+    ]);
+
+    budgetRows.push(['']);
+    budgetRows.push(['C. PRESUPUESTO DE GASTOS OPERATIVOS']);
+    budgetRows.push(['Trimestre', 'Gastos Fijos ($)', 'Gastos Variables ($)', 'Total Gastos Operativos ($)']);
+    budgetData.presupuestoGastos.forEach((g) => {
+      budgetRows.push([g.periodo, g.gastosFijos, g.gastosVariables, g.totalGastos]);
+    });
+    budgetRows.push([
+      'TOTAL ANUAL GASTOS',
+      budgetData.presupuestoGastos.reduce((acc, g) => acc + g.gastosFijos, 0),
+      budgetData.presupuestoGastos.reduce((acc, g) => acc + g.gastosVariables, 0),
+      budgetData.totalesAnuales.gastosTotales
+    ]);
+
+    budgetRows.push(['']);
+    budgetRows.push(['D. PRESUPUESTO DE CAJA Y TESORERÍA']);
+    budgetRows.push([
+      'Trimestre',
+      'Saldo Inicial ($)',
+      'Entradas Efectivo ($)',
+      'Salidas Efectivo ($)',
+      'Flujo Neto ($)',
+      'Saldo Antes Financ. ($)',
+      'Saldo Mínimo ($)',
+      'Financiamiento Requerido ($)',
+      'Saldo Final ($)',
+    ]);
+    budgetData.presupuestoCaja.forEach((c) => {
+      budgetRows.push([
+        c.periodo,
+        c.saldoInicial,
+        c.entradasEfectivo,
+        c.salidasEfectivo,
+        c.flujoNeto,
+        c.saldoFinalSinFinanciamiento,
+        budgetData.parametros.saldoMinimoCaja,
+        c.financiamientoRequerido,
+        c.saldoFinalEfectivo,
+      ]);
+    });
+    budgetRows.push([
+      'TOTAL ANUAL TESORERÍA',
+      '—',
+      budgetData.presupuestoCaja.reduce((acc, c) => acc + c.entradasEfectivo, 0),
+      budgetData.presupuestoCaja.reduce((acc, c) => acc + c.salidasEfectivo, 0),
+      budgetData.totalesAnuales.flujoNetoTotal,
+      '—',
+      '—',
+      budgetData.presupuestoCaja.reduce((acc, c) => acc + c.financiamientoRequerido, 0),
+      budgetData.totalesAnuales.saldoFinalProyectado,
+    ]);
+  } else {
+    budgetRows.push(['No se dispone de datos para la planeación y presupuestos.', '']);
+  }
+
+  const wsBudget = XLSX.utils.aoa_to_sheet(budgetRows);
+  XLSX.utils.book_append_sheet(wb, wsBudget, '8. Planeacion y Presupuestos');
+
+  // ==========================================
+  // HOJA 9: ESTADOS FINANCIEROS PROFORMA Y FER
+  // ==========================================
+  const proformaData: ProformaResult = data.proforma || calculateProformaStatements(data.financialData);
+
+  const proformaRows: any[] = [
+    ['9. ESTADOS FINANCIEROS PROFORMA Y FINANCIAMIENTO EXTERNO REQUERIDO (FER)'],
+    ['Empresa:', data.companyName || 'Empresa Analizada'],
+    ['Fecha:', data.reportDate || new Date().toLocaleDateString('es-ES')],
+    [`Supuestos: Crecimiento de Ventas: ${proformaData.tasaCrecimientoVentas}% | Tasa de Retención de Utilidades: ${proformaData.tasaRetencionUtilidadesPct}%`],
+    [''],
+    ['A. ESTADO DE RESULTADOS PROFORMA'],
+    ['Concepto', proformaData.periodoAnteriorLabel || 'Período Anterior ($)', proformaData.periodoActualLabel || 'Período Actual ($)', proformaData.proyeccionLabel || 'Proyección Proforma ($)', 'Variación / Crecimiento (%)'],
+  ];
+
+  if (proformaData) {
+    proformaData.estadoResultadosFilas.forEach((row) => {
+      proformaRows.push([
+        row.concepto,
+        row.anterior ?? '—',
+        row.actual ?? '—',
+        row.proforma ?? '—',
+        row.pctSobreVentas !== null && row.pctSobreVentas !== undefined ? `${row.pctSobreVentas.toFixed(1)}%` : '—',
+      ]);
+    });
+
+    proformaRows.push(['']);
+    proformaRows.push(['B. BALANCE GENERAL PROFORMA']);
+    proformaRows.push(['Cuenta / Agrupación', proformaData.periodoAnteriorLabel || 'Período Anterior ($)', proformaData.periodoActualLabel || 'Período Actual ($)', proformaData.proyeccionLabel || 'Proyección Proforma ($)', 'Distribución (%)']);
+    proformaData.balanceGeneralFilas.forEach((row) => {
+      proformaRows.push([
+        row.concepto,
+        row.anterior ?? '—',
+        row.actual ?? '—',
+        row.proforma ?? '—',
+        row.distribucionPct !== null && row.distribucionPct !== undefined ? `${row.distribucionPct.toFixed(1)}%` : '—',
+      ]);
+    });
+
+    proformaRows.push(['']);
+    proformaRows.push(['C. CÁLCULO DEL FINANCIAMIENTO EXTERNO REQUERIDO (FER / DFN)']);
+    proformaRows.push(['Componente FER', 'Monto Proforma ($)', 'Fórmula / Significado']);
+    proformaRows.push(['Total Activos Proforma Requeridos', proformaData.balanceGeneralProforma.totalActivoProforma, 'Inversión total en activos requerida']);
+    proformaRows.push(['Total Pasivo y Patrimonio Proforma', proformaData.balanceGeneralProforma.totalPasivoYPatrimonio, 'Financiamiento espontáneo y utilidades retenidas']);
+    proformaRows.push([
+      'FONDOS EXTERNOS REQUERIDOS (FER / DFN)',
+      proformaData.analisisFER.fondosExternosRequeridos,
+      'Activos Proforma - (Pasivo + Patrimonio Proforma)',
+    ]);
+    proformaRows.push(['Diagnóstico FER:', proformaData.analisisFER.diagnostico, '']);
+    if (proformaData.analisisFER.palancasRecomendadas?.length) {
+      proformaRows.push(['Palancas Recomendadas:', proformaData.analisisFER.palancasRecomendadas.join(' | '), '']);
+    }
+  }
+
+  const wsProforma = XLSX.utils.aoa_to_sheet(proformaRows);
+  XLSX.utils.book_append_sheet(wb, wsProforma, '9. Proforma y FER');
+
+  // ==========================================
+  // HOJA 10: CONCLUSIONES Y DICTAMEN ESTRATÉGICO
+  // ==========================================
+  const conclusionRows: any[] = [
+    ['10. DICTAMEN FINANCIERO EJECUTIVO Y CONCLUSIONES INTEGRADAS'],
+    ['Empresa:', data.companyName || 'Empresa Analizada'],
+    ['Fecha:', data.reportDate || new Date().toLocaleDateString('es-ES')],
+    [''],
+    ['Módulo Financiero', 'Diagnóstico Ejecutivo', 'Recomendación Estratégica / Plan de Acción'],
+    ['1. Liquidez y Capital de Trabajo', `Razón Corriente: ${formatNumber(data.ratios?.razon_circulante?.periodoActual ?? data.ratios?.razon_corriente?.periodoActual)} | Prueba Ácida: ${formatNumber(data.ratios?.prueba_acida?.periodoActual ?? data.ratios?.razon_rapida?.periodoActual)}`, 'Mantener liquidez operativa y rentabilizar excedentes temporales sin descuidar el pago a proveedores.'],
+    ['2. Actividad y Rotación Operativa', `Días Cobro: ${formatDays(data.ratios?.dias_cobro?.periodoActual ?? data.ratios?.periodo_promedio_cobro?.periodoActual)} | Días Inventario: ${formatDays(data.ratios?.dias_inventario?.periodoActual)}`, 'Acelerar rotación de existencias y acortar días de cobranza para optimizar el ciclo de conversión de efectivo.'],
+    ['3. Endeudamiento y Solvencia', `Endeudamiento: ${formatPercent(data.ratios?.razon_endeudamiento?.periodoActual ?? data.ratios?.endeudamiento_total?.periodoActual)} | Cobertura Intereses: ${formatNumber(data.ratios?.cobertura_intereses?.periodoActual)} veces`, 'Estructura patrimonial con moderado riesgo crediticio y capacidad de absorción del servicio de deuda.'],
+    ['4. Punto de Equilibrio', `Ventas de Equilibrio: $ ${formatNumber(data.breakEven?.periodoActual?.puntoEquilibrioVentas)} | Margen Seguridad: ${formatPercent(data.breakEven?.periodoActual?.margenSeguridadPorcentaje, false)}`, 'Monitorear costos fijos para mantener amplio margen de absorción ante variaciones de demanda.'],
+    ['5. Rentabilidad y DuPont', `ROE: ${formatPercent(data.ratios?.dupont_roe?.periodoActual ?? data.ratios?.rentabilidad_patrimonio_roe?.periodoActual)} | Margen Neto: ${formatPercent(data.ratios?.dupont_margen_neta?.periodoActual ?? data.ratios?.margen_utilidad_neta?.periodoActual)}`, 'El motor principal es la eficiencia en costos y la productividad de activos, con apalancamiento controlado.'],
+    ['6. Grados de Apalancamiento', `GAO: ${formatNumber(data.leverage?.periodoActual?.gao)} | GAF: ${formatNumber(data.leverage?.periodoActual?.gaf)} | GAT: ${formatNumber(data.leverage?.periodoActual?.gat)}`, 'Apalancamiento balanceado que multiplica de forma positiva las ventas en utilidad neta.'],
+    ['7. Origen y Aplicación (EAF)', `Total Fondos Movilizados: $ ${formatNumber(data.eaf?.totalOrigen)}`, 'Disciplina en la asignación de capital; generación operativa dirigida a fortalecer activos y liquidez.'],
+    ['8. Flujo de Efectivo (EFE)', efeData ? `Flujo Operativo: $ ${formatNumber(efeData.metodoIndirecto.totalOperacion)} | Variación Neta: $ ${formatNumber(efeData.resumen.aumentoNetoEfectivo)}` : 'Información calculada', 'Asegurar que la utilidad contable se traduzca en caja libre positiva y reduzca la necesidad de crédito externo.'],
+    ['9. Planeación y Presupuestos', budgetData ? `Ventas Proyectadas: $ ${formatNumber(budgetData.totalesAnuales.ventasTotales)} | Saldo Final Caja: $ ${formatNumber(budgetData.totalesAnuales.saldoFinalProyectado)}` : 'Información calculada', 'Controlar adquisiciones trimestrales y gestionar financiamiento preventivo en trimestres con saldo menor al mínimo.'],
+    ['10. Estados Proforma y FER', proformaData ? `FER Requerido: $ ${formatNumber(proformaData.analisisFER.fondosExternosRequeridos)} (${proformaData.analisisFER.requiereFinanciamiento ? 'Requiere Fondos Externos' : 'Superávit de Fondos'})` : 'Información calculada', proformaData ? proformaData.analisisFER.diagnostico : 'Evaluar viabilidad del crecimiento proyectado y política de retención de utilidades.'],
+  ];
+  const wsConclusion = XLSX.utils.aoa_to_sheet(conclusionRows);
+  XLSX.utils.book_append_sheet(wb, wsConclusion, '10. Conclusiones');
+
+  // Trigger download of 9-module workbook
+  const filename = `Informe_Financiero_Integral_9_Modulos_${new Date().toISOString().slice(0, 10)}.xlsx`;
   XLSX.writeFile(wb, filename);
 }
 
@@ -508,6 +771,16 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
   const gaoAct = data.leverage?.periodoActual?.gao;
   const gafAct = data.leverage?.periodoActual?.gaf;
   const gatAct = data.leverage?.periodoActual?.gat;
+
+  const efeData: EFEDetailedResult | null = data.efeDetailed || (data.financialData?.balanceSheet && data.financialData?.incomeStatement
+    ? calculateEFEDetailed(data.financialData.balanceSheet, data.financialData.incomeStatement)
+    : null);
+
+  const budgetData: BudgetPlanningResult | null = data.budgetPlanning || (data.financialData
+    ? calculateBudgetPlanning(data.financialData)
+    : null);
+
+  const proformaData: ProformaResult = data.proforma || calculateProformaStatements(data.financialData);
 
   return `
     <!DOCTYPE html>
@@ -1069,11 +1342,274 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
         </tbody>
       </table>
 
-      <!-- ================= 7. CONCLUSIÓN Y RECOMENDACIONES FINALES ================= -->
-      <h2>7. CONCLUSIÓN Y DICTAMEN ESTRATÉGICO</h2>
+      <!-- ================= 7. ESTADO DE FLUJO DE EFECTIVO (EFE) ================= -->
+      <h2>7. ESTADO DE FLUJOS DE EFECTIVO (EFE - DIRECTO E INDIRECTO)</h2>
+      <p style="font-size: 8.5pt; color: #475569;">
+        Conciliación formal del flujo neto de efectivo por actividades de Operación, Inversión y Financiamiento según NIF / NIC 7.
+      </p>
+      ${efeData ? `
+      <table>
+        <thead>
+          <tr>
+            <th>Concepto de Flujo / Partida Contable</th>
+            <th class="text-right">Monto ($)</th>
+            <th>Naturaleza / Clasificación</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="section-header-row"><td colspan="3">1. ACTIVIDADES DE OPERACIÓN (MÉTODO INDIRECTO)</td></tr>
+          <tr>
+            <td><strong>Utilidad Neta del Ejercicio</strong></td>
+            <td class="text-right text-bold">$ ${formatNumber(efeData.metodoIndirecto.utilidadNeta)}</td>
+            <td>Base Contable</td>
+          </tr>
+          ${efeData.metodoIndirecto.ajustesPartidasNoEfectivo.map((item: any) => `
+            <tr>
+              <td style="padding-left:16px;">${item.cuenta}</td>
+              <td class="text-right">${formatNumber(item.monto)}</td>
+              <td>Ajuste No Monetario</td>
+            </tr>
+          `).join('')}
+          ${efeData.metodoIndirecto.operacion.filter((op: any) => op.subcategoria === 'Capital de Trabajo').map((item: any) => `
+            <tr>
+              <td style="padding-left:16px;">${item.cuenta}</td>
+              <td class="text-right">${formatNumber(item.monto)}</td>
+              <td>Capital de Trabajo</td>
+            </tr>
+          `).join('')}
+          <tr style="background:#f8fafc; font-weight:bold;">
+            <td><strong>FLUJO NETO DE ACTIVIDADES DE OPERACIÓN</strong></td>
+            <td class="text-right ${efeData.metodoIndirecto.totalOperacion >= 0 ? 'text-success' : 'text-danger'} text-bold">
+              $ ${formatNumber(efeData.metodoIndirecto.totalOperacion)}
+            </td>
+            <td>Generación Operativa</td>
+          </tr>
+
+          <tr class="section-header-row"><td colspan="3">2. ACTIVIDADES DE INVERSIÓN</td></tr>
+          ${efeData.metodoIndirecto.inversion.map((item: any) => `
+            <tr>
+              <td>${item.cuenta}</td>
+              <td class="text-right">${formatNumber(item.monto)}</td>
+              <td>Inversión de Capital (CAPEX)</td>
+            </tr>
+          `).join('')}
+          <tr style="background:#f8fafc; font-weight:bold;">
+            <td><strong>FLUJO NETO DE ACTIVIDADES DE INVERSIÓN</strong></td>
+            <td class="text-right text-bold">$ ${formatNumber(efeData.metodoIndirecto.totalInversion)}</td>
+            <td>Uso / Fuente de Inversión</td>
+          </tr>
+
+          <tr class="section-header-row"><td colspan="3">3. ACTIVIDADES DE FINANCIAMIENTO</td></tr>
+          ${efeData.metodoIndirecto.financiamiento.map((item: any) => `
+            <tr>
+              <td>${item.cuenta}</td>
+              <td class="text-right">${formatNumber(item.monto)}</td>
+              <td>Estructura Financiera</td>
+            </tr>
+          `).join('')}
+          <tr style="background:#f8fafc; font-weight:bold;">
+            <td><strong>FLUJO NETO DE ACTIVIDADES DE FINANCIAMIENTO</strong></td>
+            <td class="text-right text-bold">$ ${formatNumber(efeData.metodoIndirecto.totalFinanciamiento)}</td>
+            <td>Servicio de Deuda / Fondos</td>
+          </tr>
+
+          <tr style="background:#f1f5f9; font-weight:bold;">
+            <td><strong>4. AUMENTO / (DISMINUCIÓN) NETO EN EFECTIVO</strong></td>
+            <td class="text-right text-bold ${efeData.resumen.aumentoNetoEfectivo >= 0 ? 'text-success' : 'text-danger'}">
+              $ ${formatNumber(efeData.resumen.aumentoNetoEfectivo)}
+            </td>
+            <td>Variación Neta Total</td>
+          </tr>
+          <tr>
+            <td>Efectivo y Equivalentes al Inicio del Período</td>
+            <td class="text-right">$ ${formatNumber(efeData.resumen.efectivoInicioPeriodo)}</td>
+            <td>Saldo Inicial</td>
+          </tr>
+          <tr style="background:#f0fdf4; font-weight:bold;">
+            <td><strong>Efectivo y Equivalentes al Final del Período</strong></td>
+            <td class="text-right text-bold text-success">$ ${formatNumber(efeData.resumen.efectivoFinalPeriodo)}</td>
+            <td>Saldo Final Disponible</td>
+          </tr>
+        </tbody>
+      </table>
+      ` : '<p style="color:#64748b; font-size:9pt;">Información de Flujo de Efectivo calculada automáticamente a partir del Balance General y Estado de Resultados.</p>'}
+
+      <!-- ================= 8. PLANEACIÓN Y PRESUPUESTOS MAESTROS ================= -->
+      <h2>8. PLANEACIÓN Y PRESUPUESTOS MAESTROS (PROYECCIÓN 4 TRIMESTRES)</h2>
+      <p style="font-size: 8.5pt; color: #475569;">
+        Presupuesto operativo y financiero integral desglosado trimestralmente (Ventas, Compras, Gastos y Flujo de Caja).
+      </p>
+      ${budgetData ? `
+      <h3>A. Presupuesto de Ventas y Compras Requeridas</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Trimestre</th>
+            <th class="text-right">Ventas Contado ($)</th>
+            <th class="text-right">Ventas Crédito ($)</th>
+            <th class="text-right">Ventas Totales ($)</th>
+            <th class="text-right">Compras Requeridas ($)</th>
+            <th class="text-right">Gastos Operativos ($)</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${budgetData.presupuestoVentas.map((v: any, idx: number) => {
+            const comp = budgetData.presupuestoCompras[idx]?.comprasRequeridas ?? 0;
+            const gast = budgetData.presupuestoGastos[idx]?.totalGastos ?? 0;
+            return `
+              <tr>
+                <td><strong>${v.periodo}</strong></td>
+                <td class="text-right">$ ${formatNumber(v.ventasContado)}</td>
+                <td class="text-right">$ ${formatNumber(v.ventasCredito)}</td>
+                <td class="text-right text-bold">$ ${formatNumber(v.ventasTotales)}</td>
+                <td class="text-right">$ ${formatNumber(comp)}</td>
+                <td class="text-right">$ ${formatNumber(gast)}</td>
+              </tr>
+            `;
+          }).join('')}
+          <tr style="background:#f1f5f9; font-weight:bold;">
+            <td>TOTAL ANUAL</td>
+            <td class="text-right">$ ${formatNumber(budgetData.presupuestoVentas.reduce((a: any, b: any) => a + b.ventasContado, 0))}</td>
+            <td class="text-right">$ ${formatNumber(budgetData.presupuestoVentas.reduce((a: any, b: any) => a + b.ventasCredito, 0))}</td>
+            <td class="text-right text-bold" style="color:#1d4ed8;">$ ${formatNumber(budgetData.totalesAnuales.ventasTotales)}</td>
+            <td class="text-right text-bold">$ ${formatNumber(budgetData.totalesAnuales.comprasTotales)}</td>
+            <td class="text-right text-bold">$ ${formatNumber(budgetData.totalesAnuales.gastosTotales)}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>B. Presupuesto de Caja y Tesorería Trimestral</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Trimestre</th>
+            <th class="text-right">Saldo Inicial ($)</th>
+            <th class="text-right">Cobros / Entradas ($)</th>
+            <th class="text-right">Pagos / Salidas ($)</th>
+            <th class="text-right">Flujo Neto ($)</th>
+            <th class="text-right">Saldo Mínimo ($)</th>
+            <th class="text-right">Financiamiento Req. ($)</th>
+            <th class="text-right">Saldo Final ($)</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${budgetData.presupuestoCaja.map((c: any) => `
+            <tr>
+              <td><strong>${c.periodo}</strong></td>
+              <td class="text-right">$ ${formatNumber(c.saldoInicial)}</td>
+              <td class="text-right text-success">$ ${formatNumber(c.entradasEfectivo)}</td>
+              <td class="text-right text-danger">$ ${formatNumber(c.salidasEfectivo)}</td>
+              <td class="text-right font-bold ${c.flujoNeto >= 0 ? 'text-success' : 'text-danger'}">
+                $ ${formatNumber(c.flujoNeto)}
+              </td>
+              <td class="text-right">$ ${formatNumber(budgetData.parametros.saldoMinimoCaja)}</td>
+              <td class="text-right ${c.financiamientoRequerido > 0 ? 'text-danger text-bold' : ''}">
+                ${c.financiamientoRequerido > 0 ? `$ ${formatNumber(c.financiamientoRequerido)}` : '—'}
+              </td>
+              <td class="text-right text-bold" style="color:#1d4ed8;">$ ${formatNumber(c.saldoFinalEfectivo)}</td>
+            </tr>
+          `).join('')}
+          <tr style="background:#f1f5f9; font-weight:bold;">
+            <td>TOTAL ANUAL</td>
+            <td class="text-right">—</td>
+            <td class="text-right text-success">$ ${formatNumber(budgetData.presupuestoCaja.reduce((a: any, b: any) => a + b.entradasEfectivo, 0))}</td>
+            <td class="text-right text-danger">$ ${formatNumber(budgetData.presupuestoCaja.reduce((a: any, b: any) => a + b.salidasEfectivo, 0))}</td>
+            <td class="text-right text-bold ${budgetData.totalesAnuales.flujoNetoTotal >= 0 ? 'text-success' : 'text-danger'}">
+              $ ${formatNumber(budgetData.totalesAnuales.flujoNetoTotal)}
+            </td>
+            <td class="text-right">—</td>
+            <td class="text-right text-danger">$ ${formatNumber(budgetData.presupuestoCaja.reduce((a: any, b: any) => a + b.financiamientoRequerido, 0))}</td>
+            <td class="text-right text-bold" style="color:#1d4ed8;">$ ${formatNumber(budgetData.totalesAnuales.saldoFinalProyectado)}</td>
+          </tr>
+        </tbody>
+      </table>
+      ` : '<p style="color:#64748b; font-size:9pt;">Información de presupuestos calculada a partir de los estados financieros cargados.</p>'}
+
+      <!-- ================= 9. ESTADOS FINANCIEROS PROFORMA Y FER ================= -->
+      <h2>9. ESTADOS FINANCIEROS PROFORMA Y FINANCIAMIENTO EXTERNO REQUERIDO (FER)</h2>
+      <p style="font-size: 8.5pt; color: #475569;">
+        Proyección prospectiva bajo supuesto de crecimiento en ventas del <strong>${proformaData.tasaCrecimientoVentas}%</strong> y tasa de retención de utilidades del <strong>${proformaData.tasaRetencionUtilidadesPct}%</strong>.
+      </p>
+
+      <h3>A. Estado de Resultados Proforma</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Concepto Contable</th>
+            <th class="text-right">${proformaData.periodoAnteriorLabel || 'Anterior'}</th>
+            <th class="text-right">${proformaData.periodoActualLabel || 'Actual'}</th>
+            <th class="text-right" style="color:#1d4ed8;">${proformaData.proyeccionLabel || 'Proforma'}</th>
+            <th class="text-right">Crecimiento (%)</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${proformaData.estadoResultadosFilas.map((row: any) => `
+            <tr style="${row.isHighlight ? 'background:#f8fafc; font-weight:bold;' : ''}">
+              <td>${row.isBold ? `<strong>${row.concepto}</strong>` : row.concepto}</td>
+              <td class="text-right">${formatNumber(row.anterior)}</td>
+              <td class="text-right">${formatNumber(row.actual)}</td>
+              <td class="text-right text-bold" style="${row.isHighlight ? 'color:#1d4ed8;' : ''}">${formatNumber(row.proforma)}</td>
+              <td class="text-right">${row.pctSobreVentas !== null && row.pctSobreVentas !== undefined ? `${row.pctSobreVentas.toFixed(1)}%` : '—'}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+
+      <h3>B. Balance General Proforma</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Cuenta / Grupo Patrimonial</th>
+            <th class="text-right">${proformaData.periodoAnteriorLabel || 'Anterior'}</th>
+            <th class="text-right">${proformaData.periodoActualLabel || 'Actual'}</th>
+            <th class="text-right" style="color:#1d4ed8;">${proformaData.proyeccionLabel || 'Proforma'}</th>
+            <th class="text-right">Distribución (%)</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${proformaData.balanceGeneralFilas.map((row: any) => {
+            if (row.isCategoryHeader) {
+              return `<tr class="section-header-row"><td colspan="5">${row.concepto}</td></tr>`;
+            }
+            return `
+              <tr style="${row.isHighlight ? 'background:#f1f5f9; font-weight:bold;' : ''}">
+                <td style="${row.isSubcategoryHeader ? 'font-weight:600; padding-left:12px;' : ''}">${row.isBold ? `<strong>${row.concepto}</strong>` : row.concepto}</td>
+                <td class="text-right">${formatNumber(row.anterior)}</td>
+                <td class="text-right">${formatNumber(row.actual)}</td>
+                <td class="text-right text-bold" style="${row.isHighlight ? 'color:#1d4ed8;' : ''}">${formatNumber(row.proforma)}</td>
+                <td class="text-right">${row.distribucionPct !== null && row.distribucionPct !== undefined ? `${row.distribucionPct.toFixed(1)}%` : '—'}</td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+
+      <!-- Recuadro FER -->
+      <div style="background:#eff6ff; border:1.5px solid #3b82f6; border-radius:6px; padding:12px 16px; margin:14px 0;">
+        <div style="font-size:10pt; font-weight:bold; color:#1e40af; margin-bottom:4px;">
+          Análisis del Financiamiento Externo Requerido (FER / DFN):
+        </div>
+        <div style="font-size:9pt; color:#1e3a8a; line-height:1.5;">
+          • Total Activos Proforma Requeridos: <strong>$ ${formatNumber(proformaData.balanceGeneralProforma.totalActivoProforma)}</strong><br>
+          • Total Pasivo y Patrimonio Proforma: <strong>$ ${formatNumber(proformaData.balanceGeneralProforma.totalPasivoYPatrimonio)}</strong><br>
+          • <strong>FONDOS EXTERNOS REQUERIDOS (FER):</strong> <span style="font-size:11pt; font-weight:bold; color:${proformaData.analisisFER.requiereFinanciamiento ? '#dc2626' : '#16a34a'};">$ ${formatNumber(proformaData.analisisFER.fondosExternosRequeridos)}</span> 
+          (${proformaData.analisisFER.requiereFinanciamiento ? 'Déficit de Fondos - Requiere Financiamiento Adicional' : 'Superávit de Fondos - Capacidad de Autofinanciamiento'}).
+        </div>
+        <div style="font-size:8.5pt; color:#334155; margin-top:6px;">
+          <strong>Diagnóstico:</strong> ${proformaData.analisisFER.diagnostico}
+        </div>
+        ${proformaData.analisisFER.palancasRecomendadas?.length ? `
+          <div style="font-size:8.5pt; color:#1e40af; margin-top:4px;">
+            <strong>Palancas de Acción:</strong> ${proformaData.analisisFER.palancasRecomendadas.join(' • ')}
+          </div>
+        ` : ''}
+      </div>
+
+      <!-- ================= 10. CONCLUSIÓN Y DICTAMEN ESTRATÉGICO DIRECTIVO ================= -->
+      <h2>10. CONCLUSIÓN Y DICTAMEN ESTRATÉGICO DIRECTIVO</h2>
       <div class="recom-box">
         <p style="font-size: 10pt; font-weight: bold; margin-bottom: 8px; color: #14532d;">
-          Dictamen Financiero Ejecutivo y Plan de Acción Directivo:
+          Dictamen Financiero Ejecutivo y Plan de Acción Directivo Integral (9 Módulos Consolidados):
         </p>
         
         <div class="recom-item">
@@ -1106,9 +1642,24 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
           El Apalancamiento Operativo (GAO: <strong>${formatNumber(gaoAct)}</strong>) y Financiero (GAF: <strong>${formatNumber(gafAct)}</strong>) consolidan un Apalancamiento Total (GAT: <strong>${formatNumber(gatAct)}</strong>). Esto indica una operación balanceada que multiplica favorablemente el crecimiento de las ventas en el resultado neto sin exponer a la firma a una volatilidad excesiva.
         </div>
 
-        <div class="recom-item" style="margin-bottom:0;">
+        <div class="recom-item">
           <strong>7. Estado de Origen y Aplicación de Fondos (EAF):</strong>
           El balance entre fuentes y aplicaciones por <strong>$ ${formatNumber(data.eaf?.totalOrigen)}</strong> demuestra una disciplina en el flujo de fondos, donde la generación operativa y el financiamiento estructural han sido aplicados efectivamente a fortalecer la posición de liquidez y activos productivos.
+        </div>
+
+        <div class="recom-item">
+          <strong>8. Flujo de Efectivo (EFE - Calidad de la Generación Operativa):</strong>
+          El Flujo Neto de Actividades de Operación se sitúa en <strong>$ ${formatNumber(efeData?.metodoIndirecto?.totalOperacion)}</strong>, confirmando ${(efeData?.metodoIndirecto?.totalOperacion ?? 0) >= 0 ? 'una sólida capacidad de conversión de la utilidad contable en dinero líquido real para autofinanciar la actividad productiva' : 'una presión transitoria de capital de trabajo que requiere acelerar cobranzas y optimizar rotación de inventarios'}. La variación neta del efectivo en el período fue de <strong>$ ${formatNumber(efeData?.resumen?.aumentoNetoEfectivo)}</strong>, consolidando un saldo final de tesorería de <strong>$ ${formatNumber(efeData?.resumen?.efectivoFinalPeriodo)}</strong>.
+        </div>
+
+        <div class="recom-item">
+          <strong>9. Planeación y Presupuestos Maestros (Control Trimestral de Caja y Compras):</strong>
+          El presupuesto maestro proyecta ventas anuales por <strong>$ ${formatNumber(budgetData?.totalesAnuales?.ventasTotales)}</strong> y compras requeridas de abastecimiento por <strong>$ ${formatNumber(budgetData?.totalesAnuales?.comprasTotales)}</strong>. La proyección de flujo de tesorería a 4 trimestres anticipa un saldo final de caja de <strong>$ ${formatNumber(budgetData?.totalesAnuales?.saldoFinalProyectado)}</strong>, asegurando ${(budgetData?.presupuestoCaja?.some((c: any) => c.financiamientoRequerido > 0)) ? 'la conveniencia de gestionar líneas de crédito revolventes preventivas para cubrir los trimestres con requerimiento de caja mínima' : 'un flujo de caja solvente que supera holgadamente el saldo mínimo de seguridad en cada trimestre sin requerir préstamos de urgencia'}.
+        </div>
+
+        <div class="recom-item" style="margin-bottom:0;">
+          <strong>10. Estados Financieros Proforma y Financiamiento Externo Requerido (FER):</strong>
+          Bajo una tasa de crecimiento proyectada en ventas del <strong>${proformaData.tasaCrecimientoVentas}%</strong> y retención de utilidades del <strong>${proformaData.tasaRetencionUtilidadesPct}%</strong>, los activos totales requeridos ascienden a <strong>$ ${formatNumber(proformaData.balanceGeneralProforma.totalActivoProforma)}</strong>. El cálculo del FER arroja <strong>$ ${formatNumber(proformaData.analisisFER.fondosExternosRequeridos)}</strong>: ${proformaData.analisisFER.requiereFinanciamiento ? 'Se confirma un déficit de fondeo que exigirá activar las palancas financieras recomendadas (negociación con proveedores, retención de utilidades o deuda estructurada de largo plazo).' : 'La empresa genera suficientes recursos propios retenidos para autofinanciar el 100% de la expansión de activos sin incurrir en nueva deuda bancaria.'}
         </div>
       </div>
     </body>

@@ -10,7 +10,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx tests/runner.ts",
+    "test:unit": "tsx --test tests/01-financial-modules.test.ts tests/02-inventory-validation.test.ts tests/03-sanitizer-and-safety.test.ts tests/04-cross-financial-analysis.test.ts tests/05-modular-report-storage.test.ts",
+    "test:e2e": "tsx --test tests/04-system-health.test.ts"
   },
   "dependencies": {
     "@genkit-ai/google-genai": "^1.20.0",

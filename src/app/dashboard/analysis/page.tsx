@@ -1,5 +1,26 @@
 'use client';
 
+// ============================================================================
+// PANEL PRINCIPAL DE ANALISIS FINANCIERO INTEGRAL (11 MODULOS)
+// ============================================================================
+// Esta pantalla es el corazon del analisis financiero del sistema.
+// Integra los 11 modulos financieros calculados de manera modular:
+//
+//  1. Razones Financieras (Liquidez, Actividad, Deuda y Rentabilidad)
+//  2. Analisis Vertical y Horizontal (Estructura y variaciones interanuales)
+//  3. Punto de Equilibrio (En unidades fisicas y en valor monetario)
+//  4. Sistema DuPont (ROE desglosado en Margen, Rotacion y Apalancamiento)
+//  5. Apalancamiento Operativo, Financiero y Total (GAO, GAF, GAT)
+//  6. Estado de Origen y Aplicacion de Fondos (EAF - Fuentes y Usos)
+//  7. Estado de Flujos de Efectivo (EFE - Metodos Directo e Indirecto)
+//  8. Planeacion y Presupuestos (Ventas, Compras, Caja y Saldo Minimo)
+//  9. Estados Proforma y FER (Proyeccion y Fondos Externos Requeridos)
+// 10. Presupuesto Personal (Metodo 50 / 30 / 20)
+// 11. Control de Inventarios (Kardex PEPS / Promedio Ponderado)
+//
+// Ademas, genera el diagnostico con IA y exporta a Excel, Word y PDF.
+// ============================================================================
+
 import { useEffect, useState, useMemo, useCallback, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { generateFinancialReport, type GenerateFinancialReportOutput } from '@/ai/flows/generate-financial-report';
@@ -18,28 +39,34 @@ import {
   ArrowRightLeft,
   Banknote,
   Percent,
-  Sliders,
-  Gauge,
-  Layers,
-  ArrowUpRight,
-  ArrowDownRight,
-  Minus,
-  RefreshCw,
-  Package,
-  Calculator,
-  Sparkles,
-  Info,
   Download,
   FileSpreadsheet,
-  Printer
+  Printer,
+  ChevronDown,
+  Layers,
+  Gauge,
+  Sliders,
+  Package,
+  Calculator,
+  Info,
+  ShieldCheck,
+  CalendarRange,
+  Boxes,
+  UserCheck,
+  Sparkles,
 } from 'lucide-react';
 import Link from 'next/link';
 import { RatioCard } from './_components/ratio-card';
-import { ReportDisplay } from './_components/report-display';
-import { StructuredAIInsights, GlobalSummaryDisplay } from './_components/structured-ai-insights';
+import { StructuredAIInsights } from './_components/structured-ai-insights';
 import { DupontWaterfallChart } from './_components/dupont-waterfall-chart';
 import { BalanceStructureChart } from './_components/balance-structure-chart';
 import { BreakEvenChart } from './_components/break-even-chart';
+import { EFECashFlowTab } from './_components/efe-cash-flow-tab';
+import { BudgetPlanningTab } from './_components/budget-planning-tab';
+import { ProformaStatementsTab } from './_components/proforma-statements-tab';
+import { PersonalBudgetTab } from './_components/personal-budget-tab';
+import { InventoryControlTab } from './_components/inventory-control-tab';
+import { CrossSynthesisTab } from './_components/cross-synthesis-tab';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -47,13 +74,13 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { exportToExcel, exportToWord, exportToPDF } from '@/lib/financial-export-utils';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
-import { getFinancialData, updateReportWithAnalysis } from '@/lib/firebase/firestore';
+import { getFinancialData, updateReportWithAnalysis, getReportsForUser } from '@/lib/firebase/firestore';
 import {
   calculateAllRatios,
   calculateVerticalAndHorizontalAnalysis,
@@ -61,11 +88,16 @@ import {
   calculateLeverage,
   calculateEAF,
   calculateEFE,
+  calculateEFEDetailed,
+  calculateBudgetPlanning,
+  calculateProformaStatements,
   auditFinancialModel,
+  crossFinancialAnalysis,
   type AnalysisRow,
   type FinancialAuditReport,
+  type FinancialData,
+  type CrossFinancialAnalysisResult,
 } from '@/lib/finance-calculations';
-import { AlertTriangle, CheckCircle2, ShieldCheck, ChevronDown, ChevronUp } from 'lucide-react';
 
 type FullAnalysisResult = GenerateFinancialReportOutput & {
   ratios: any;
@@ -74,7 +106,8 @@ type FullAnalysisResult = GenerateFinancialReportOutput & {
   leverage: any;
   eaf: any;
   efe: any;
-  financialData?: { balanceSheet: any[]; incomeStatement: any[] };
+  crossAnalysis?: CrossFinancialAnalysisResult;
+  financialData?: FinancialData;
   auditReport?: FinancialAuditReport;
 };
 
@@ -90,22 +123,12 @@ const formatPercent = (value?: number | null, showSign = false) => {
   return `${prefix}${value.toFixed(2)}%`;
 };
 
-const formatEAFNumber = (value?: number | null) => {
-  if (value === undefined || value === null || !isFinite(value) || value === 0) return '-';
-  return value.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-};
-
 const formatRatio = (value?: number | null, type: 'decimal' | 'percentage' | 'days' | 'currency' = 'decimal') => {
   if (value === undefined || value === null || !isFinite(value)) return '-';
   if (type === 'percentage') return `${(value * 100).toFixed(2)}%`;
   if (type === 'days') return `${value.toFixed(1)} días`;
-  if (type === 'currency') return `$ ${formatNumber(value)}`;
+  if (type === 'currency') return `$${formatNumber(value)}`;
   return value.toFixed(2);
-};
-
-const formatUnits = (value?: number | null) => {
-  if (value === undefined || value === null || !isFinite(value)) return '-';
-  return `${Math.round(value).toLocaleString('es-ES')} u`;
 };
 
 const getHeatmapBadgeClass = (value?: number | null) => {
@@ -226,16 +249,16 @@ function AnalysisCore() {
   const { toast } = useToast();
   const { user, loading: authLoading } = useAuth();
 
+  const [activeTab, setActiveTab] = useState<string>('ratios');
   const [analysisResult, setAnalysisResult] = useState<FullAnalysisResult | null>(null);
   const [loading, setLoading] = useState(true);
-  const [regenerating, setRegenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Unit Break-Even state (Precio de Venta Unitario)
   const [unitPriceActual, setUnitPriceActual] = useState<string>('');
   const [unitPriceAnterior, setUnitPriceAnterior] = useState<string>('');
   const [breakEvenViewMode, setBreakEvenViewMode] = useState<'money' | 'units' | 'both'>('money');
-  const [showAuditDetails, setShowAuditDetails] = useState(false);
+  const [breakEvenPeriod, setBreakEvenPeriod] = useState<'actual' | 'anterior'>('actual');
 
   // Determine whether a valid unit price is configured
   const hasUnitPrice = useMemo(() => {
@@ -253,76 +276,21 @@ function AnalysisCore() {
 
   const reportId = searchParams.get('reportId');
 
-  const handleRegenerateAI = async () => {
-    if (!user || !reportId) return;
-    try {
-      setRegenerating(true);
-      const financialDataFromDb = await getFinancialData(user.uid, reportId);
-      if (!financialDataFromDb) throw new Error('No se encontraron datos');
-
-      const financialData = {
-        balanceSheet: financialDataFromDb.balanceSheet,
-        incomeStatement: financialDataFromDb.incomeStatement,
-      };
-
-      const ratios = calculateAllRatios(financialData);
-      const verticalHorizontal = calculateVerticalAndHorizontalAnalysis(financialData);
-      const breakEven = calculateBreakEven(financialData);
-      const leverage = calculateLeverage(financialData);
-      const eaf = calculateEAF(financialData.balanceSheet, financialData.incomeStatement);
-      const efe = calculateEFE(financialData.balanceSheet, financialData.incomeStatement);
-      const auditReport = auditFinancialModel(financialData);
-
-      const aiInput = {
-        financialData,
-        ratios,
-        breakEven,
-        leverage,
-        eaf,
-        efe,
-      };
-
-      const result = await generateFinancialReport(aiInput);
-
-      const fullResult: FullAnalysisResult = {
-        analysis: result.analysis,
-        ratios,
-        verticalHorizontal,
-        breakEven,
-        leverage,
-        eaf,
-        efe,
-        financialData,
-        auditReport,
-      };
-
-      await updateReportWithAnalysis(user.uid, reportId, fullResult);
-      setAnalysisResult(fullResult);
-      toast({
-        title: 'Análisis IA actualizado',
-        description: 'El análisis narrativo ha sido recalculado con los datos y razones financieras actuales.',
-      });
-    } catch (e: any) {
-      toast({
-        variant: 'destructive',
-        title: 'Error al actualizar',
-        description: e.message || 'No se pudo actualizar el análisis de IA.',
-      });
-    } finally {
-      setRegenerating(false);
+  useEffect(() => {
+    if (reportId && typeof window !== 'undefined') {
+      try {
+        sessionStorage.setItem('lastAnalysisReportId', reportId);
+      } catch (e) {
+        // ignore
+      }
     }
-  };
+  }, [reportId]);
 
   useEffect(() => {
     if (authLoading) return;
 
-    if (!user || !reportId) {
-      toast({
-        variant: 'destructive',
-        title: 'Error de Carga',
-        description: 'No se encontró un reporte o usuario válido. Serás redirigido.',
-      });
-      setTimeout(() => router.replace('/dashboard'), 3000);
+    if (!user) {
+      router.replace('/login');
       return;
     }
 
@@ -331,14 +299,47 @@ function AnalysisCore() {
         setLoading(true);
         setError(null);
 
-        const financialDataFromDb = await getFinancialData(user.uid, reportId);
+        let activeReportId = reportId;
+
+        if (!activeReportId && typeof window !== 'undefined') {
+          activeReportId = sessionStorage.getItem('lastAnalysisReportId');
+        }
+
+        if (!activeReportId) {
+          const userReports = await getReportsForUser(user.uid);
+          if (userReports && userReports.length > 0) {
+            activeReportId = userReports[0].id;
+          }
+        }
+
+        if (!activeReportId) {
+          toast({
+            title: 'Sin datos para analizar',
+            description: 'Por favor, sube un archivo Excel o ingresa los estados financieros para iniciar el análisis.',
+          });
+          router.replace('/dashboard/upload/excel');
+          return;
+        }
+
+        if (typeof window !== 'undefined' && activeReportId) {
+          try {
+            sessionStorage.setItem('lastAnalysisReportId', activeReportId);
+          } catch (e) {
+            // ignore
+          }
+        }
+
+        const financialDataFromDb = await getFinancialData(user.uid, activeReportId);
         if (!financialDataFromDb) {
           throw new Error('No se pudieron cargar los datos financieros desde la base de datos.');
         }
 
+        const balanceSheet = financialDataFromDb.balanceSheet || financialDataFromDb.financialData?.balanceSheet || { periodoActual: {}, periodoAnterior: {} };
+        const incomeStatement = financialDataFromDb.incomeStatement || financialDataFromDb.financialData?.incomeStatement || { periodoActual: {}, periodoAnterior: {} };
+
         const financialData = {
-          balanceSheet: financialDataFromDb.balanceSheet,
-          incomeStatement: financialDataFromDb.incomeStatement,
+          balanceSheet,
+          incomeStatement,
         };
 
         // Calculate all analytical modules client-side
@@ -349,27 +350,48 @@ function AnalysisCore() {
         const eaf = calculateEAF(financialData.balanceSheet, financialData.incomeStatement);
         const efe = calculateEFE(financialData.balanceSheet, financialData.incomeStatement);
         const auditReport = auditFinancialModel(financialData);
+        const crossAnalysis = crossFinancialAnalysis({
+          financialData,
+          ratios,
+          verticalHorizontal,
+          breakEven,
+          leverage,
+          eaf,
+          efe,
+        });
 
-        const isStaleMissing = financialDataFromDb.analysis && (
-          (financialDataFromDb.analysis.activity?.includes('No disponible') && ratios.rotacion_inventarios?.periodoActual !== null) ||
-          (financialDataFromDb.analysis.liquidity?.includes('No disponible') && ratios.razon_circulante?.periodoActual !== null) ||
-          (financialDataFromDb.analysis.dupont?.includes('No disponible') && ratios.dupont_roe?.periodoActual !== null) ||
-          (financialDataFromDb.analysis.breakEven?.includes('No disponible') && breakEven?.periodoActual?.puntoEquilibrioVentas !== null) ||
-          (financialDataFromDb.analysis.leverage?.includes('No disponible') && leverage?.periodoActual?.gao !== null)
-        );
+        const existingAnalysis = financialDataFromDb.analysis;
+        const hasValidStructuredAnalysis =
+          existingAnalysis &&
+          typeof existingAnalysis === 'object' &&
+          Array.isArray(existingAnalysis.liquidity?.insights) &&
+          existingAnalysis.liquidity.insights.length > 0 &&
+          Array.isArray(existingAnalysis.dupont?.insights) &&
+          existingAnalysis.dupont.insights.length > 0;
 
-        if (financialDataFromDb.analysis && !isStaleMissing) {
-          setAnalysisResult({
-            analysis: financialDataFromDb.analysis,
+        if (hasValidStructuredAnalysis) {
+          existingAnalysis.crossAnalysis = crossAnalysis;
+          const fullResult: FullAnalysisResult = {
+            analysis: existingAnalysis,
             ratios,
             verticalHorizontal,
             breakEven,
             leverage,
-            eaf: financialDataFromDb.eaf || eaf,
-            efe: financialDataFromDb.efe || efe,
+            // Siempre los valores recien calculados: los guardados pueden venir de una
+            // version anterior del motor (ej. un EAF que no cuadraba).
+            eaf,
+            efe,
+            crossAnalysis,
             financialData,
             auditReport,
-          });
+          };
+          setAnalysisResult(fullResult);
+          // Organizar y actualizar en Firestore con la estructura modular por módulo
+          if (!financialDataFromDb.modulos) {
+            updateReportWithAnalysis(user.uid, activeReportId, fullResult).catch((err) => {
+              console.warn('Auto-organización modular en Firestore:', err);
+            });
+          }
         } else {
           const aiInput = {
             financialData,
@@ -381,6 +403,9 @@ function AnalysisCore() {
           };
 
           const result = await generateFinancialReport(aiInput);
+          if (result.analysis && !result.analysis.crossAnalysis) {
+            result.analysis.crossAnalysis = crossAnalysis;
+          }
 
           const fullResult: FullAnalysisResult = {
             analysis: result.analysis,
@@ -390,11 +415,12 @@ function AnalysisCore() {
             leverage,
             eaf,
             efe,
+            crossAnalysis,
             financialData,
             auditReport,
           };
 
-          await updateReportWithAnalysis(user.uid, reportId, fullResult);
+          await updateReportWithAnalysis(user.uid, activeReportId, fullResult);
           setAnalysisResult(fullResult);
         }
         // Auto-detect unit price if present in income statement accounts
@@ -478,8 +504,8 @@ function AnalysisCore() {
         },
         {
           title: 'Capital de Trabajo Neto',
-          valueActual: `$ ${formatNumber(ratios.capital_de_trabajo_neto?.periodoActual)}`,
-          valueAnterior: `$ ${formatNumber(ratios.capital_de_trabajo_neto?.periodoAnterior)}`,
+          valueActual: `$${formatNumber(ratios.capital_de_trabajo_neto?.periodoActual)}`,
+          valueAnterior: `$${formatNumber(ratios.capital_de_trabajo_neto?.periodoAnterior)}`,
           description: 'Activo Circulante - Pasivo Circulante. Recursos disponibles tras cubrir los pasivos a corto plazo.',
         },
       ],
@@ -603,6 +629,11 @@ function AnalysisCore() {
   const eafData = analysisResult?.eaf;
   const efeData = analysisResult?.efe;
 
+  const efeDetailed = useMemo(() => {
+    if (!analysisResult?.financialData?.balanceSheet || !analysisResult?.financialData?.incomeStatement) return null;
+    return calculateEFEDetailed(analysisResult.financialData.balanceSheet, analysisResult.financialData.incomeStatement);
+  }, [analysisResult]);
+
   const formatUnits = (value?: number | null) => {
     if (value === undefined || value === null || !isFinite(value)) return '-';
     return `${Math.round(value).toLocaleString('es-ES')} u`;
@@ -672,6 +703,15 @@ function AnalysisCore() {
     };
   }, [beData, unitPriceActual, unitPriceAnterior]);
 
+  const budgetPlanningData = useMemo(() => {
+    if (!analysisResult?.financialData) return null;
+    return calculateBudgetPlanning(analysisResult.financialData);
+  }, [analysisResult]);
+
+  const proformaData = useMemo(() => {
+    return calculateProformaStatements(analysisResult?.financialData, 10, 100, false);
+  }, [analysisResult]);
+
   const exportPayload = useMemo(() => {
     return {
       companyName: 'Empresa Analizada',
@@ -683,10 +723,13 @@ function AnalysisCore() {
       leverage: levData,
       eaf: eafData,
       efe: efeData,
+      efeDetailed: efeDetailed,
+      budgetPlanning: budgetPlanningData,
+      proforma: proformaData,
       financialData: analysisResult?.financialData,
       analysisAI: analysisData,
     };
-  }, [analysisResult, vhData, beData, breakEvenUnits, levData, eafData, efeData, analysisData]);
+  }, [analysisResult, vhData, beData, breakEvenUnits, levData, eafData, efeData, efeDetailed, budgetPlanningData, proformaData, analysisData]);
 
   if (loading || authLoading) {
     return (
@@ -719,246 +762,614 @@ function AnalysisCore() {
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <main className="p-4 md:p-8">
-        <div className="max-w-7xl mx-auto space-y-8">
-          {/* Header Banner */}
-          <div className="rounded-3xl border border-primary/20 bg-gradient-to-r from-card via-card to-palette-100/30 backdrop-blur-md p-6 md:p-8 shadow-sm">
-            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
-              <div className="space-y-2">
-                <Link
-                  href="/dashboard"
-                  className="inline-flex items-center gap-2 text-xs font-semibold text-muted-foreground hover:text-primary transition-colors px-3 py-1 rounded-full bg-muted/60 border border-border/80 w-fit"
-                >
-                  <ArrowLeft size={14} />
-                  Volver al Panel
-                </Link>
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-foreground">
-                    Reporte Financiero Integral
-                  </h1>
-                  <span className="px-3 py-0.5 rounded-full text-xs font-bold bg-primary/10 text-primary border border-primary/25">
-                    Análisis Financiero
-                  </span>
-                </div>
+    <div className="min-h-screen bg-background text-foreground pb-12">
+      <main className="w-full max-w-[1720px] mx-auto px-3 sm:px-6 md:px-8 py-5 space-y-6">
+        {/* Header Superior Corporativo */}
+        <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-card border border-border/80 rounded-2xl p-4 md:px-6 shadow-xs backdrop-blur-md">
+          <div className="flex flex-wrap items-center gap-3 md:gap-4">
+            <Link
+              href="/dashboard"
+              className="inline-flex items-center gap-2 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-all px-3 py-2 rounded-xl bg-muted/40 border border-border/80"
+            >
+              <ArrowLeft size={14} />
+              Volver al Panel
+            </Link>
+            <div className="h-5 w-px bg-border hidden sm:block" />
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-xl bg-blue-600/10 text-blue-600 dark:text-blue-400">
+                <BrainCircuit className="h-5 w-5" />
               </div>
-              <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
-                {/* Menú de Exportación Directa Arriba */}
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="default"
-                      className="rounded-xl font-bold text-xs h-10 shadow-sm bg-primary text-primary-foreground hover:bg-primary/90 flex items-center gap-2 px-4 transition-all"
-                    >
-                      <Download className="h-4 w-4" />
-                      <span>Exportar Reporte</span>
-                      <ChevronDown className="h-3.5 w-3.5 opacity-80" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-64 p-2 rounded-2xl shadow-xl border border-border bg-card">
-                    <DropdownMenuItem
-                      onClick={() => {
-                        exportToExcel(exportPayload);
-                        toast({
-                          title: 'Excel generado',
-                          description: 'Se descargó el libro Excel (.xlsx) con los 6 módulos completos.',
-                        });
-                      }}
-                      className="flex items-center gap-2.5 py-2.5 px-3 rounded-xl cursor-pointer hover:bg-emerald-500/10 font-medium text-xs text-foreground transition-colors"
-                    >
-                      <FileSpreadsheet className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      <div className="flex flex-col">
-                        <span className="font-bold text-emerald-700 dark:text-emerald-400">Libro Excel (.xlsx)</span>
-                        <span className="text-[10px] text-muted-foreground">6 módulos, balances y fórmulas</span>
-                      </div>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={() => {
-                        exportToWord(exportPayload);
-                        toast({
-                          title: 'Word generado',
-                          description: 'Se descargó el informe corporativo (.docx) completo.',
-                        });
-                      }}
-                      className="flex items-center gap-2.5 py-2.5 px-3 rounded-xl cursor-pointer hover:bg-blue-500/10 font-medium text-xs text-foreground transition-colors"
-                    >
-                      <FileText className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0" />
-                      <div className="flex flex-col">
-                        <span className="font-bold text-blue-700 dark:text-blue-400">Documento Word (.docx)</span>
-                        <span className="text-[10px] text-muted-foreground">Reporte directivo editable</span>
-                      </div>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={() => {
-                        toast({
-                          title: 'Preparando PDF',
-                          description: 'Abriendo vista de impresión con el informe de los 6 módulos.',
-                        });
-                        exportToPDF(exportPayload);
-                      }}
-                      className="flex items-center gap-2.5 py-2.5 px-3 rounded-xl cursor-pointer hover:bg-rose-500/10 font-medium text-xs text-foreground transition-colors"
-                    >
-                      <Printer className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />
-                      <div className="flex flex-col">
-                        <span className="font-bold text-rose-700 dark:text-rose-400">Imprimir / PDF (.pdf)</span>
-                        <span className="text-[10px] text-muted-foreground">Diseño limpio de presentación</span>
-                      </div>
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-
-                <Button
-                  variant="outline"
-                  onClick={handleRegenerateAI}
-                  disabled={regenerating}
-                  className="rounded-xl border-primary/25 hover:border-primary/50 hover:bg-primary/5 font-semibold text-xs h-10 shadow-sm"
-                >
-                  <RefreshCw className={`mr-2 h-4 w-4 ${regenerating ? 'animate-spin' : 'text-primary'}`} />
-                  {regenerating ? 'Recalculando...' : 'Actualizar Análisis'}
-                </Button>
-                <Button asChild variant="outline" className="rounded-xl border-primary/25 hover:border-primary/50 font-semibold text-xs h-10 shadow-sm">
-                  <Link href="/dashboard/reports">
-                    <FileText className="mr-2 h-4 w-4 text-primary" /> Historial
-                  </Link>
-                </Button>
+              <div>
+                <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-foreground">
+                  Reporte Financiero
+                </h1>
               </div>
             </div>
           </div>
 
-          {/* Main Navigation Tabs */}
-          <Tabs defaultValue="ratios" className="space-y-6">
-            <TabsList className="grid grid-cols-2 md:grid-cols-6 w-full h-auto p-1.5 gap-1.5 rounded-2xl bg-card/85 backdrop-blur-md border border-primary/20 shadow-sm">
-              <TabsTrigger value="ratios" className="py-2.5 rounded-xl font-semibold text-xs data-[state=active]:bg-primary data-[state=active]:text-white data-[state=active]:shadow-md transition-all">
-                <Scale className="h-4 w-4 mr-1.5" /> Razones Financieras
-              </TabsTrigger>
-              <TabsTrigger value="verticalHorizontal" className="py-2.5 rounded-xl font-semibold text-xs data-[state=active]:bg-primary data-[state=active]:text-white data-[state=active]:shadow-md transition-all">
-                <Layers className="h-4 w-4 mr-1.5" /> Vertical y Horizontal
-              </TabsTrigger>
-              <TabsTrigger value="breakEven" className="py-2.5 rounded-xl font-semibold text-xs data-[state=active]:bg-primary data-[state=active]:text-white data-[state=active]:shadow-md transition-all">
-                <Gauge className="h-4 w-4 mr-1.5" /> Punto de Equilibrio
-              </TabsTrigger>
-              <TabsTrigger value="dupont" className="py-2.5 rounded-xl font-semibold text-xs data-[state=active]:bg-primary data-[state=active]:text-white data-[state=active]:shadow-md transition-all">
-                <BarChart className="h-4 w-4 mr-1.5" /> Sistema DuPont
-              </TabsTrigger>
-              <TabsTrigger value="leverage" className="py-2.5 rounded-xl font-semibold text-xs data-[state=active]:bg-primary data-[state=active]:text-white data-[state=active]:shadow-md transition-all">
-                <Sliders className="h-4 w-4 mr-1.5" /> Apalancamiento
-              </TabsTrigger>
-              <TabsTrigger value="flows" className="py-2.5 rounded-xl font-semibold text-xs data-[state=active]:bg-primary data-[state=active]:text-white data-[state=active]:shadow-md transition-all">
-                <ArrowRightLeft className="h-4 w-4 mr-1.5" /> Origen y Aplicación
-              </TabsTrigger>
-            </TabsList>
-
-            {/* TAB 1: RAZONES FINANCIERAS */}
-            <TabsContent value="ratios" className="space-y-6">
-              {/* Liquidez */}
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <Scale className="text-primary h-5 w-5" /> Análisis de Liquidez
-                  </CardTitle>
-                  <CardDescription>Capacidad de la empresa para cumplir sus obligaciones de corto plazo.</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-4">
-                    {liquidityRatios.map((ratio) => (
-                      <RatioCard key={ratio.title} {...ratio} />
-                    ))}
+          <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
+            {/* Botón Exportar Reporte */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="default"
+                  className="rounded-xl font-bold text-xs h-10 shadow-xs bg-[#1d4ed8] hover:bg-[#1e40af] text-white flex items-center gap-2 px-4 transition-all shadow-blue-500/20 shadow-md"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>Exportar Reporte</span>
+                  <ChevronDown className="h-3.5 w-3.5 opacity-80" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-64 p-2 rounded-2xl shadow-xl border border-border bg-card">
+                <DropdownMenuItem
+                  onClick={() => {
+                    exportToExcel(exportPayload);
+                    toast({
+                      title: 'Excel generado',
+                      description: 'Se descargo el libro Excel (.xlsx) con los 11 modulos completos y dictamen.',
+                    });
+                  }}
+                  className="flex items-center gap-2.5 py-2.5 px-3 rounded-xl cursor-pointer hover:bg-emerald-500/10 font-medium text-xs text-foreground transition-colors"
+                >
+                  <FileSpreadsheet className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <div className="flex flex-col">
+                    <span className="font-bold text-emerald-700 dark:text-emerald-400">Libro Excel (.xlsx)</span>
+                    <span className="text-[10px] text-muted-foreground">11 modulos completos, EFE, Presupuestos, Proforma e Inventarios</span>
                   </div>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => {
+                    exportToWord(exportPayload);
+                    toast({
+                      title: 'Word generado',
+                      description: 'Se descargo el informe corporativo (.docx) con los 11 modulos y conclusiones.',
+                    });
+                  }}
+                  className="flex items-center gap-2.5 py-2.5 px-3 rounded-xl cursor-pointer hover:bg-blue-500/10 font-medium text-xs text-foreground transition-colors"
+                >
+                  <FileText className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                  <div className="flex flex-col">
+                    <span className="font-bold text-blue-700 dark:text-blue-400">Documento Word (.docx)</span>
+                    <span className="text-[10px] text-muted-foreground">Reporte directivo integral con 11 modulos</span>
+                  </div>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => {
+                    toast({
+                      title: 'Preparando PDF',
+                      description: 'Abriendo vista de impresion con el informe de los 11 modulos y dictamen.',
+                    });
+                    exportToPDF(exportPayload);
+                  }}
+                  className="flex items-center gap-2.5 py-2.5 px-3 rounded-xl cursor-pointer hover:bg-rose-500/10 font-medium text-xs text-foreground transition-colors"
+                >
+                  <Printer className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                  <div className="flex flex-col">
+                    <span className="font-bold text-rose-700 dark:text-rose-400">Imprimir / PDF (.pdf)</span>
+                    <span className="text-[10px] text-muted-foreground">Diseno limpio con 11 modulos completos</span>
+                  </div>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            <Button asChild variant="outline" className="rounded-xl border-border hover:bg-muted font-semibold text-xs h-10 shadow-xs">
+              <Link href={reportId ? `/dashboard/reports?returnReportId=${reportId}` : '/dashboard/reports'}>
+                <FileText className="mr-2 h-4 w-4 text-muted-foreground" /> Historial
+              </Link>
+            </Button>
+          </div>
+        </header>
+
+        {/* Layout en 2 Columnas: Sidebar Lateral Izquierdo + Panel Principal Derecho */}
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+          <div className="flex flex-col lg:flex-row gap-6 items-start">
+            {/* SIDEBAR LATERAL IZQUIERDO */}
+            <aside className="w-full lg:w-72 xl:w-80 shrink-0 lg:sticky lg:top-4">
+              <div className="rounded-2xl border border-border/80 bg-card p-3 shadow-xs flex flex-col max-h-[calc(100vh-2rem)]">
+                <div className="flex items-center justify-between px-3 py-2 border-b border-border/50 shrink-0 mb-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                    Módulos de Análisis
+                  </span>
+                  <Badge variant="outline" className="text-[10px] font-bold text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-900 bg-blue-50/80 dark:bg-blue-950/40">
+                    12 Módulos
+                  </Badge>
+                </div>
+
+                <div className="overflow-y-auto custom-scrollbar pr-1.5 flex-1 min-h-0">
+                  <TabsList className="flex flex-col w-full h-auto bg-transparent p-0 gap-1.5">
+                    {/* Módulo Diagnóstico */}
+                    <TabsTrigger
+                      value="synthesis"
+                      className="w-full justify-start text-left p-2.5 rounded-xl data-[state=active]:bg-[#1d4ed8] data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:shadow-blue-600/20 data-[state=inactive]:hover:bg-blue-50/60 data-[state=inactive]:text-foreground transition-all flex items-center gap-3 group shadow-none"
+                    >
+                      <div className="p-1.5 rounded-lg bg-blue-500/10 text-blue-600 group-data-[state=active]:bg-white/20 group-data-[state=active]:text-white shrink-0">
+                        <Sparkles className="h-4 w-4" />
+                      </div>
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-xs font-bold">Diagnóstico</span>
+                        <span className="text-[10px] text-muted-foreground group-data-[state=active]:text-blue-100 truncate">
+                          Síntesis & Correlación
+                        </span>
+                      </div>
+                    </TabsTrigger>
+
+                    {/* Módulo 1 */}
+                    <TabsTrigger
+                      value="ratios"
+                      className="w-full justify-start text-left p-2.5 rounded-xl data-[state=active]:bg-[#1d4ed8] data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:shadow-blue-600/20 data-[state=inactive]:hover:bg-blue-50/60 data-[state=inactive]:text-foreground transition-all flex items-center gap-3 group shadow-none"
+                    >
+                      <div className="p-1.5 rounded-lg bg-blue-500/10 text-blue-600 group-data-[state=active]:bg-white/20 group-data-[state=active]:text-white shrink-0">
+                        <Scale className="h-4 w-4" />
+                      </div>
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-xs font-bold">1. Razones Financieras</span>
+                        <span className="text-[10px] text-muted-foreground group-data-[state=active]:text-blue-100 truncate">
+                          Liquidez, Actividad, Deuda, Retorno
+                        </span>
+                      </div>
+                    </TabsTrigger>
+
+                    {/* Módulo 2 */}
+                    <TabsTrigger
+                      value="verticalHorizontal"
+                      className="w-full justify-start text-left p-2.5 rounded-xl data-[state=active]:bg-[#1d4ed8] data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:shadow-blue-600/20 data-[state=inactive]:hover:bg-blue-50/60 data-[state=inactive]:text-foreground transition-all flex items-center gap-3 group shadow-none"
+                    >
+                      <div className="p-1.5 rounded-lg bg-sky-500/10 text-sky-600 group-data-[state=active]:bg-white/20 group-data-[state=active]:text-white shrink-0">
+                        <Layers className="h-4 w-4" />
+                      </div>
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-xs font-bold">2. Vertical y Horizontal</span>
+                        <span className="text-[10px] text-muted-foreground group-data-[state=active]:text-blue-100 truncate">
+                          Estructuras & Variaciones
+                        </span>
+                      </div>
+                    </TabsTrigger>
+
+                    {/* Módulo 3 */}
+                    <TabsTrigger
+                      value="breakEven"
+                      className="w-full justify-start text-left p-2.5 rounded-xl data-[state=active]:bg-[#1d4ed8] data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:shadow-blue-600/20 data-[state=inactive]:hover:bg-blue-50/60 data-[state=inactive]:text-foreground transition-all flex items-center gap-3 group shadow-none"
+                    >
+                      <div className="p-1.5 rounded-lg bg-amber-500/10 text-amber-600 group-data-[state=active]:bg-white/20 group-data-[state=active]:text-white shrink-0">
+                        <Gauge className="h-4 w-4" />
+                      </div>
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-xs font-bold">3. Punto de Equilibrio</span>
+                        <span className="text-[10px] text-muted-foreground group-data-[state=active]:text-blue-100 truncate">
+                          Monetario y en Unidades
+                        </span>
+                      </div>
+                    </TabsTrigger>
+
+                    {/* Módulo 4 */}
+                    <TabsTrigger
+                      value="dupont"
+                      className="w-full justify-start text-left p-2.5 rounded-xl data-[state=active]:bg-[#1d4ed8] data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:shadow-blue-600/20 data-[state=inactive]:hover:bg-blue-50/60 data-[state=inactive]:text-foreground transition-all flex items-center gap-3 group shadow-none"
+                    >
+                      <div className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-600 group-data-[state=active]:bg-white/20 group-data-[state=active]:text-white shrink-0">
+                        <BarChart className="h-4 w-4" />
+                      </div>
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-xs font-bold">4. Sistema DuPont</span>
+                        <span className="text-[10px] text-muted-foreground group-data-[state=active]:text-blue-100 truncate">
+                          Desglose 3 Factores ROE
+                        </span>
+                      </div>
+                    </TabsTrigger>
+
+                    {/* Módulo 5 */}
+                    <TabsTrigger
+                      value="leverage"
+                      className="w-full justify-start text-left p-2.5 rounded-xl data-[state=active]:bg-[#1d4ed8] data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:shadow-blue-600/20 data-[state=inactive]:hover:bg-blue-50/60 data-[state=inactive]:text-foreground transition-all flex items-center gap-3 group shadow-none"
+                    >
+                      <div className="p-1.5 rounded-lg bg-indigo-500/10 text-indigo-600 group-data-[state=active]:bg-white/20 group-data-[state=active]:text-white shrink-0">
+                        <Sliders className="h-4 w-4" />
+                      </div>
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-xs font-bold">5. Apalancamiento</span>
+                        <span className="text-[10px] text-muted-foreground group-data-[state=active]:text-blue-100 truncate">
+                          Sensibilidad GAO, GAF, GAT
+                        </span>
+                      </div>
+                    </TabsTrigger>
+
+                    {/* Módulo 6 */}
+                    <TabsTrigger
+                      value="flows"
+                      className="w-full justify-start text-left p-2.5 rounded-xl data-[state=active]:bg-[#1d4ed8] data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:shadow-blue-600/20 data-[state=inactive]:hover:bg-blue-50/60 data-[state=inactive]:text-foreground transition-all flex items-center gap-3 group shadow-none"
+                    >
+                      <div className="p-1.5 rounded-lg bg-teal-500/10 text-teal-600 group-data-[state=active]:bg-white/20 group-data-[state=active]:text-white shrink-0">
+                        <ArrowRightLeft className="h-4 w-4" />
+                      </div>
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-xs font-bold">6. Origen y Aplicación (EAF)</span>
+                        <span className="text-[10px] text-muted-foreground group-data-[state=active]:text-blue-100 truncate">
+                          Fuentes & Usos de Fondos
+                        </span>
+                      </div>
+                    </TabsTrigger>
+
+                    {/* Módulo 7 */}
+                    <TabsTrigger
+                      value="efe"
+                      className="w-full justify-start text-left p-2.5 rounded-xl data-[state=active]:bg-[#1d4ed8] data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:shadow-blue-600/20 data-[state=inactive]:hover:bg-blue-50/60 data-[state=inactive]:text-foreground transition-all flex items-center gap-3 group shadow-none"
+                    >
+                      <div className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-600 group-data-[state=active]:bg-white/20 group-data-[state=active]:text-white shrink-0">
+                        <Banknote className="h-4 w-4" />
+                      </div>
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-xs font-bold">7. Flujo de Efectivo (EFE)</span>
+                        <span className="text-[10px] text-muted-foreground group-data-[state=active]:text-blue-100 truncate">
+                          Directo e Indirecto
+                        </span>
+                      </div>
+                    </TabsTrigger>
+
+                    {/* Módulo 8 */}
+                    <TabsTrigger
+                      value="budget"
+                      className="w-full justify-start text-left p-2.5 rounded-xl data-[state=active]:bg-[#1d4ed8] data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:shadow-blue-600/20 data-[state=inactive]:hover:bg-blue-50/60 data-[state=inactive]:text-foreground transition-all flex items-center gap-3 group shadow-none"
+                    >
+                      <div className="p-1.5 rounded-lg bg-indigo-500/10 text-indigo-600 group-data-[state=active]:bg-white/20 group-data-[state=active]:text-white shrink-0">
+                        <CalendarRange className="h-4 w-4" />
+                      </div>
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-xs font-bold">8. Planeación y Presupuestos</span>
+                        <span className="text-[10px] text-muted-foreground group-data-[state=active]:text-blue-100 truncate">
+                          Ventas, Compras, Caja
+                        </span>
+                      </div>
+                    </TabsTrigger>
+
+                    {/* Módulo 9 */}
+                    <TabsTrigger
+                      value="proforma"
+                      className="w-full justify-start text-left p-2.5 rounded-xl data-[state=active]:bg-[#1d4ed8] data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:shadow-blue-600/20 data-[state=inactive]:hover:bg-blue-50/60 data-[state=inactive]:text-foreground transition-all flex items-center gap-3 group shadow-none"
+                    >
+                      <div className="p-1.5 rounded-lg bg-purple-500/10 text-purple-600 group-data-[state=active]:bg-white/20 group-data-[state=active]:text-white shrink-0">
+                        <FileText className="h-4 w-4" />
+                      </div>
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-xs font-bold">9. Proforma & Reporte</span>
+                        <span className="text-[10px] text-muted-foreground group-data-[state=active]:text-blue-100 truncate">
+                          FER, Balance & Resultados
+                        </span>
+                      </div>
+                    </TabsTrigger>
+
+                    {/* Módulo 10 */}
+                    <TabsTrigger
+                      value="personalBudget"
+                      className="w-full justify-start text-left p-2.5 rounded-xl data-[state=active]:bg-[#1d4ed8] data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:shadow-blue-600/20 data-[state=inactive]:hover:bg-blue-50/60 data-[state=inactive]:text-foreground transition-all flex items-center gap-3 group shadow-none"
+                    >
+                      <div className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-600 group-data-[state=active]:bg-white/20 group-data-[state=active]:text-white shrink-0">
+                        <UserCheck className="h-4 w-4" />
+                      </div>
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-xs font-bold">10. Presupuesto Personal</span>
+                        <span className="text-[10px] text-muted-foreground group-data-[state=active]:text-blue-100 truncate">
+                          Regla 50/30/20
+                        </span>
+                      </div>
+                    </TabsTrigger>
+
+                    {/* Módulo 11 */}
+                    <TabsTrigger
+                      value="inventory"
+                      className="w-full justify-start text-left p-2.5 rounded-xl data-[state=active]:bg-[#1d4ed8] data-[state=active]:text-white data-[state=active]:shadow-md data-[state=active]:shadow-blue-600/20 data-[state=inactive]:hover:bg-blue-50/60 data-[state=inactive]:text-foreground transition-all flex items-center gap-3 group shadow-none"
+                    >
+                      <div className="p-1.5 rounded-lg bg-orange-500/10 text-orange-600 group-data-[state=active]:bg-white/20 group-data-[state=active]:text-white shrink-0">
+                        <Boxes className="h-4 w-4" />
+                      </div>
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-xs font-bold">11. Control de Inventarios</span>
+                        <span className="text-[10px] text-muted-foreground group-data-[state=active]:text-blue-100 truncate">
+                          Kárdex & Stock Mínimo
+                        </span>
+                      </div>
+                    </TabsTrigger>
+                  </TabsList>
+                </div>
+              </div>
+            </aside>
+
+            {/* PANEL PRINCIPAL DE CONTENIDO */}
+            <div className="flex-1 min-w-0 space-y-6 w-full">
+              {/* TAB DIAGNÓSTICO: SÍNTESIS CRUZADA E INTELIGENCIA FINANCIERA */}
+              <TabsContent value="synthesis" className="space-y-6 m-0">
+                <CrossSynthesisTab
+                  crossData={analysisResult?.crossAnalysis || analysisResult?.analysis?.crossAnalysis}
+                  formatNumber={formatNumber}
+                  onNavigateTab={(tabKey) => setActiveTab(tabKey)}
+                />
+              </TabsContent>
+
+              {/* TAB 1: RAZONES FINANCIERAS */}
+              <TabsContent value="ratios" className="space-y-6 m-0">
+                {/* 1. Liquidez y Solvencia Inmediata */}
+                <div className="rounded-3xl border border-border/80 bg-card shadow-xs overflow-hidden">
+                  <div className="p-6 md:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60">
+                    <div className="flex items-center gap-3.5">
+                      <div className="p-3 rounded-2xl bg-blue-500/10 text-blue-700 dark:text-blue-400 shrink-0">
+                        <Scale className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <h2 className="text-lg md:text-xl font-bold tracking-tight text-foreground">
+                          1. Análisis de Liquidez y Solvencia Inmediata
+                        </h2>
+                        <p className="text-xs md:text-sm text-muted-foreground mt-0.5">
+                          Capacidad para cubrir compromisos y deudas de corto plazo.
+                        </p>
+                      </div>
+                    </div>
+                    <Badge variant="outline" className="text-xs font-semibold px-3 py-1 bg-muted/40 text-muted-foreground border-border/80 self-start sm:self-center">
+                      3 Indicadores
+                    </Badge>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs sm:text-sm">
+                      <thead className="bg-[#f0f7ff]/70 dark:bg-slate-900/60 border-b border-border/80 text-xs font-bold text-slate-700 dark:text-slate-300">
+                        <tr>
+                          <th className="py-4 px-6 font-bold w-[28%] min-w-[200px]">Razón Financiera</th>
+                          <th className="py-4 px-6 font-bold text-center min-w-[150px] whitespace-nowrap">Período Actual</th>
+                          <th className="py-4 px-6 font-bold text-center min-w-[150px] whitespace-nowrap">Período Anterior</th>
+                          <th className="py-4 px-6 font-bold w-[45%] min-w-[280px]">Interpretación / Fórmula</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/60">
+                        {liquidityRatios.map((r, idx) => (
+                          <tr key={idx} className="hover:bg-muted/15 transition-colors">
+                            <td className="py-5 px-6 font-bold text-foreground">
+                              <div className="flex items-center gap-2.5">
+                                <span className="h-2 w-2 rounded-full bg-[#23395d] shrink-0" />
+                                <span className="text-sm font-bold text-slate-900 dark:text-slate-100">{r.title}</span>
+                              </div>
+                            </td>
+                            <td className="py-5 px-6 text-center font-extrabold text-slate-900 dark:text-white text-base sm:text-lg tabular-nums whitespace-nowrap">
+                              {r.valueActual}
+                            </td>
+                            <td className="py-5 px-6 text-center font-bold text-slate-600 dark:text-slate-400 text-sm sm:text-base tabular-nums whitespace-nowrap">
+                              {r.valueAnterior}
+                            </td>
+                            <td className="py-5 px-6 text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                              {r.description}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
                   {analysisData?.liquidity && (
-                    <StructuredAIInsights
-                      title="Evaluación de Liquidez y Solvencia Inmediata"
-                      description="Capacidad de pago a corto plazo, capital de trabajo y análisis de fondos ociosos."
-                      data={analysisData.liquidity}
-                    />
+                    <div className="p-6 md:p-8 bg-slate-50/60 dark:bg-slate-900/40 border-t border-border/60">
+                      <StructuredAIInsights
+                        title="Evaluación de Liquidez y Solvencia Inmediata"
+                        description="Capacidad de pago a corto plazo, capital de trabajo y análisis de fondos ociosos."
+                        data={analysisData.liquidity}
+                      />
+                    </div>
                   )}
-                </CardContent>
-              </Card>
+                </div>
 
-              {/* Actividad */}
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <Zap className="text-primary h-5 w-5" /> Análisis de Actividad y Eficiencia Operativa
-                  </CardTitle>
-                  <CardDescription>Eficiencia en el manejo y velocidad de rotación de inventarios, cobranza y activos totales.</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-                    {activityRatios.map((ratio) => (
-                      <RatioCard key={ratio.title} {...ratio} />
-                    ))}
+                {/* 2. Actividad y Eficiencia Operativa */}
+                <div className="rounded-3xl border border-border/80 bg-card shadow-xs overflow-hidden">
+                  <div className="p-6 md:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60">
+                    <div className="flex items-center gap-3.5">
+                      <div className="p-3 rounded-2xl bg-sky-500/10 text-sky-700 dark:text-sky-400 shrink-0">
+                        <Zap className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <h2 className="text-lg md:text-xl font-bold tracking-tight text-foreground">
+                          2. Análisis de Actividad y Eficiencia Operativa
+                        </h2>
+                        <p className="text-xs md:text-sm text-muted-foreground mt-0.5">
+                          Eficiencia en el manejo y rotación de inventarios, cobranza y activos totales.
+                        </p>
+                      </div>
+                    </div>
+                    <Badge variant="outline" className="text-xs font-semibold px-3 py-1 bg-muted/40 text-muted-foreground border-border/80 self-start sm:self-center">
+                      5 Indicadores
+                    </Badge>
                   </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs sm:text-sm">
+                      <thead className="bg-[#f0f7ff]/70 dark:bg-slate-900/60 border-b border-border/80 text-xs font-bold text-slate-700 dark:text-slate-300">
+                        <tr>
+                          <th className="py-4 px-6 font-bold w-[28%] min-w-[200px]">Razón Financiera</th>
+                          <th className="py-4 px-6 font-bold text-center min-w-[150px] whitespace-nowrap">Período Actual</th>
+                          <th className="py-4 px-6 font-bold text-center min-w-[150px] whitespace-nowrap">Período Anterior</th>
+                          <th className="py-4 px-6 font-bold w-[45%] min-w-[280px]">Interpretación / Fórmula</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/60">
+                        {activityRatios.map((r, idx) => (
+                          <tr key={idx} className="hover:bg-muted/15 transition-colors">
+                            <td className="py-5 px-6 font-bold text-foreground">
+                              <div className="flex items-center gap-2.5">
+                                <span className="h-2 w-2 rounded-full bg-[#23395d] shrink-0" />
+                                <span className="text-sm font-bold text-slate-900 dark:text-slate-100">{r.title}</span>
+                              </div>
+                            </td>
+                            <td className="py-5 px-6 text-center font-extrabold text-slate-900 dark:text-white text-base sm:text-lg tabular-nums whitespace-nowrap">
+                              {r.valueActual}
+                            </td>
+                            <td className="py-5 px-6 text-center font-bold text-slate-600 dark:text-slate-400 text-sm sm:text-base tabular-nums whitespace-nowrap">
+                              {r.valueAnterior}
+                            </td>
+                            <td className="py-5 px-6 text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                              {r.description}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
                   {analysisData?.activity && (
-                    <StructuredAIInsights
-                      title="Evaluación de Actividad y Rotación Operativa"
-                      description="Desglose por ciclo operativo: días de inventario, velocidad de cobro y productividad de activos."
-                      data={analysisData.activity}
-                    />
+                    <div className="p-6 md:p-8 bg-slate-50/60 dark:bg-slate-900/40 border-t border-border/60">
+                      <StructuredAIInsights
+                        title="Evaluación de Actividad y Rotación Operativa"
+                        description="Desglose por ciclo operativo: días de inventario, velocidad de cobro y productividad de activos."
+                        data={analysisData.activity}
+                      />
+                    </div>
                   )}
-                </CardContent>
-              </Card>
+                </div>
 
-              {/* Endeudamiento */}
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <Landmark className="text-primary h-5 w-5" /> Análisis de Endeudamiento y Solvencia
-                  </CardTitle>
-                  <CardDescription>Estructura de financiamiento con terceros, apalancamiento patrimonial y cobertura de compromisos.</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-4">
-                    {debtRatios.map((ratio) => (
-                      <RatioCard key={ratio.title} {...ratio} />
-                    ))}
+                {/* 3. Endeudamiento y Solvencia */}
+                <div className="rounded-3xl border border-border/80 bg-card shadow-xs overflow-hidden">
+                  <div className="p-6 md:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60">
+                    <div className="flex items-center gap-3.5">
+                      <div className="p-3 rounded-2xl bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 shrink-0">
+                        <Landmark className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <h2 className="text-lg md:text-xl font-bold tracking-tight text-foreground">
+                          3. Análisis de Endeudamiento y Solvencia
+                        </h2>
+                        <p className="text-xs md:text-sm text-muted-foreground mt-0.5">
+                          Estructura de financiamiento con terceros, apalancamiento patrimonial y cobertura de compromisos.
+                        </p>
+                      </div>
+                    </div>
+                    <Badge variant="outline" className="text-xs font-semibold px-3 py-1 bg-muted/40 text-muted-foreground border-border/80 self-start sm:self-center">
+                      3 Indicadores
+                    </Badge>
                   </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs sm:text-sm">
+                      <thead className="bg-[#f0f7ff]/70 dark:bg-slate-900/60 border-b border-border/80 text-xs font-bold text-slate-700 dark:text-slate-300">
+                        <tr>
+                          <th className="py-4 px-6 font-bold w-[28%] min-w-[200px]">Razón Financiera</th>
+                          <th className="py-4 px-6 font-bold text-center min-w-[150px] whitespace-nowrap">Período Actual</th>
+                          <th className="py-4 px-6 font-bold text-center min-w-[150px] whitespace-nowrap">Período Anterior</th>
+                          <th className="py-4 px-6 font-bold w-[45%] min-w-[280px]">Interpretación / Fórmula</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/60">
+                        {debtRatios.map((r, idx) => (
+                          <tr key={idx} className="hover:bg-muted/15 transition-colors">
+                            <td className="py-5 px-6 font-bold text-foreground">
+                              <div className="flex items-center gap-2.5">
+                                <span className="h-2 w-2 rounded-full bg-[#23395d] shrink-0" />
+                                <span className="text-sm font-bold text-slate-900 dark:text-slate-100">{r.title}</span>
+                              </div>
+                            </td>
+                            <td className="py-5 px-6 text-center font-extrabold text-slate-900 dark:text-white text-base sm:text-lg tabular-nums whitespace-nowrap">
+                              {r.valueActual}
+                            </td>
+                            <td className="py-5 px-6 text-center font-bold text-slate-600 dark:text-slate-400 text-sm sm:text-base tabular-nums whitespace-nowrap">
+                              {r.valueAnterior}
+                            </td>
+                            <td className="py-5 px-6 text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                              {r.description}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
                   {analysisData?.debt && (
-                    <StructuredAIInsights
-                      title="Evaluación de Endeudamiento y Solvencia"
-                      description="Riesgo crediticio, proporción de deuda financiera y capacidad de cobertura de intereses."
-                      data={analysisData.debt}
-                    />
+                    <div className="p-6 md:p-8 bg-slate-50/60 dark:bg-slate-900/40 border-t border-border/60">
+                      <StructuredAIInsights
+                        title="Evaluación de Endeudamiento y Solvencia"
+                        description="Riesgo crediticio, proporción de deuda financiera y capacidad de cobertura de intereses."
+                        data={analysisData.debt}
+                      />
+                    </div>
                   )}
-                </CardContent>
-              </Card>
+                </div>
 
-              {/* Rentabilidad */}
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <TrendingUp className="text-primary h-5 w-5" /> Análisis de Rentabilidad
-                  </CardTitle>
-                  <CardDescription>Capacidad de generar utilidades sobre ventas, activos (ROA) y patrimonio (ROE).</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-4">
-                    {profitabilityRatios.map((ratio) => (
-                      <RatioCard key={ratio.title} {...ratio} />
-                    ))}
+                {/* 4. Rentabilidad y Retorno */}
+                <div className="rounded-3xl border border-border/80 bg-card shadow-xs overflow-hidden">
+                  <div className="p-6 md:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60">
+                    <div className="flex items-center gap-3.5">
+                      <div className="p-3 rounded-2xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 shrink-0">
+                        <TrendingUp className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <h2 className="text-lg md:text-xl font-bold tracking-tight text-foreground">
+                          4. Análisis de Rentabilidad
+                        </h2>
+                        <p className="text-xs md:text-sm text-muted-foreground mt-0.5">
+                          Capacidad de generar utilidades sobre ventas, activos (ROA) y patrimonio (ROE).
+                        </p>
+                      </div>
+                    </div>
+                    <Badge variant="outline" className="text-xs font-semibold px-3 py-1 bg-muted/40 text-muted-foreground border-border/80 self-start sm:self-center">
+                      5 Indicadores
+                    </Badge>
                   </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs sm:text-sm">
+                      <thead className="bg-[#f0f7ff]/70 dark:bg-slate-900/60 border-b border-border/80 text-xs font-bold text-slate-700 dark:text-slate-300">
+                        <tr>
+                          <th className="py-4 px-6 font-bold w-[28%] min-w-[200px]">Razón Financiera</th>
+                          <th className="py-4 px-6 font-bold text-center min-w-[150px] whitespace-nowrap">Período Actual</th>
+                          <th className="py-4 px-6 font-bold text-center min-w-[150px] whitespace-nowrap">Período Anterior</th>
+                          <th className="py-4 px-6 font-bold w-[45%] min-w-[280px]">Interpretación / Fórmula</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/60">
+                        {profitabilityRatios.map((r, idx) => (
+                          <tr key={idx} className="hover:bg-muted/15 transition-colors">
+                            <td className="py-5 px-6 font-bold text-foreground">
+                              <div className="flex items-center gap-2.5">
+                                <span className="h-2 w-2 rounded-full bg-[#23395d] shrink-0" />
+                                <span className="text-sm font-bold text-slate-900 dark:text-slate-100">{r.title}</span>
+                              </div>
+                            </td>
+                            <td className="py-5 px-6 text-center font-extrabold text-slate-900 dark:text-white text-base sm:text-lg tabular-nums whitespace-nowrap">
+                              {r.valueActual}
+                            </td>
+                            <td className="py-5 px-6 text-center font-bold text-slate-600 dark:text-slate-400 text-sm sm:text-base tabular-nums whitespace-nowrap">
+                              {r.valueAnterior}
+                            </td>
+                            <td className="py-5 px-6 text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                              {r.description}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
                   {analysisData?.profitability && (
-                    <StructuredAIInsights
-                      title="Evaluación de Rentabilidad y Márgenes"
-                      description="Eficiencia en costos (Margen Bruto/Operativo/Neto) y retorno sobre capital invertido."
-                      data={analysisData.profitability}
-                    />
+                    <div className="p-6 md:p-8 bg-slate-50/60 dark:bg-slate-900/40 border-t border-border/60">
+                      <StructuredAIInsights
+                        title="Evaluación de Rentabilidad y Márgenes"
+                        description="Eficiencia en costos (Margen Bruto/Operativo/Neto) y retorno sobre capital invertido."
+                        data={analysisData.profitability}
+                      />
+                    </div>
                   )}
-                </CardContent>
-              </Card>
-            </TabsContent>
+                </div>
+              </TabsContent>
 
             {/* TAB 2: ANÁLISIS VERTICAL Y HORIZONTAL */}
-            <TabsContent value="verticalHorizontal" className="space-y-6">
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <Layers className="text-primary h-5 w-5" /> Análisis Vertical y Horizontal
-                  </CardTitle>
-                  <CardDescription>
-                    Comparación estructural porcentual (Vertical) y variación nominal y porcentual entre periodos (Horizontal).
-                  </CardDescription>
+            <TabsContent value="verticalHorizontal" className="space-y-6 m-0">
+              <Card className="rounded-3xl border border-border/80 bg-card shadow-xs overflow-hidden">
+                <CardHeader className="p-6 md:p-8 border-b border-border/60">
+                  <div className="flex items-center gap-3.5">
+                    <div className="p-3 rounded-2xl bg-sky-500/10 text-sky-700 dark:text-sky-400 shrink-0">
+                      <Layers className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <CardTitle className="text-lg md:text-xl font-bold tracking-tight text-foreground">
+                        2. Análisis Vertical y Horizontal
+                      </CardTitle>
+                      <CardDescription className="text-xs md:text-sm text-muted-foreground mt-0.5">
+                        Comparación estructural porcentual (Vertical) y variación nominal y porcentual entre periodos (Horizontal).
+                      </CardDescription>
+                    </div>
+                  </div>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="p-6 md:p-8 space-y-6">
                   <Tabs defaultValue="vh-balance" className="space-y-4">
                     <TabsList className="grid w-full max-w-md grid-cols-2">
                       <TabsTrigger value="vh-balance">Balance General</TabsTrigger>
@@ -1173,33 +1584,38 @@ function AnalysisCore() {
                   )}
 
                   {/* Gráfico de Barras Apiladas: Estructura del Balance */}
-                  <BalanceStructureChart vhData={vhData} />
+                  <BalanceStructureChart vhData={vhData} financialData={analysisResult?.financialData} />
                 </CardContent>
               </Card>
             </TabsContent>
 
             {/* TAB 3: PUNTO DE EQUILIBRIO */}
-            <TabsContent value="breakEven" className="space-y-6">
-              <Card>
-                <CardHeader>
+            <TabsContent value="breakEven" className="space-y-6 m-0">
+              <Card className="rounded-3xl border border-border/80 bg-card shadow-xs overflow-hidden">
+                <CardHeader className="p-6 md:p-8 border-b border-border/60">
                   <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                    <div>
-                      <CardTitle className="flex items-center gap-2">
-                        <Gauge className="text-primary h-5 w-5" /> Análisis de Punto de Equilibrio (Break-Even)
-                      </CardTitle>
-                      <CardDescription>
-                        Nivel mínimo de ventas necesario para cubrir la totalidad de costos fijos y variables sin pérdidas.
-                      </CardDescription>
+                    <div className="flex items-center gap-3.5">
+                      <div className="p-3 rounded-2xl bg-amber-500/10 text-amber-700 dark:text-amber-400 shrink-0">
+                        <Gauge className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <CardTitle className="text-lg md:text-xl font-bold tracking-tight text-foreground">
+                          3. Análisis de Punto de Equilibrio (Break-Even)
+                        </CardTitle>
+                        <CardDescription className="text-xs md:text-sm text-muted-foreground mt-0.5">
+                          Nivel mínimo de ventas necesario para cubrir la totalidad de costos fijos y variables sin pérdidas.
+                        </CardDescription>
+                      </div>
                     </div>
 
                     {/* Selector de Modo de Visualización */}
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 self-start md:self-auto">
-                      <div className="flex items-center bg-muted/60 p-1 rounded-lg border border-border/80">
+                    <div className="flex flex-wrap items-center gap-3 self-start md:self-auto">
+                      <div className="flex items-center bg-muted/60 p-1 rounded-xl border border-border/80">
                         <Button
                           type="button"
                           size="sm"
                           variant={breakEvenViewMode === 'money' ? 'default' : 'ghost'}
-                          className="h-8 px-3 text-xs font-semibold"
+                          className="h-8 px-3 text-xs font-semibold rounded-lg"
                           onClick={() => setBreakEvenViewMode('money')}
                         >
                           <Banknote className="mr-1.5 h-3.5 w-3.5" /> En Dinero ($)
@@ -1208,7 +1624,7 @@ function AnalysisCore() {
                           type="button"
                           size="sm"
                           variant={breakEvenViewMode === 'units' ? 'default' : 'ghost'}
-                          className={`h-8 px-3 text-xs font-semibold transition-all ${
+                          className={`h-8 px-3 text-xs font-semibold rounded-lg transition-all ${
                             !hasUnitPrice ? 'opacity-50 cursor-not-allowed text-muted-foreground' : ''
                           }`}
                           disabled={!hasUnitPrice}
@@ -1221,7 +1637,7 @@ function AnalysisCore() {
                           type="button"
                           size="sm"
                           variant={breakEvenViewMode === 'both' ? 'default' : 'ghost'}
-                          className={`h-8 px-3 text-xs font-semibold transition-all ${
+                          className={`h-8 px-3 text-xs font-semibold rounded-lg transition-all ${
                             !hasUnitPrice ? 'opacity-50 cursor-not-allowed text-muted-foreground' : ''
                           }`}
                           disabled={!hasUnitPrice}
@@ -1233,8 +1649,8 @@ function AnalysisCore() {
                       </div>
 
                       {!hasUnitPrice && (
-                        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/25 text-amber-700 dark:text-amber-400 text-xs font-semibold animate-in fade-in duration-200">
-                          <Info className="h-3.5 w-3.5 shrink-0" />
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs font-semibold whitespace-nowrap shrink-0 shadow-xs">
+                          <Info className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
                           <span>Se requiere precio</span>
                         </div>
                       )}
@@ -1243,17 +1659,17 @@ function AnalysisCore() {
                 </CardHeader>
                 <CardContent className="space-y-6">
                   {/* Panel de Configuración de Precio de Venta Unitario (PVU) */}
-                  <div className="p-4 rounded-xl border bg-muted/30 dark:bg-muted/10 space-y-3">
+                  <div className="p-4 sm:p-5 rounded-2xl border border-blue-100 dark:border-blue-900/40 bg-blue-50/40 dark:bg-blue-950/20 space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <Calculator className="h-4 w-4 text-primary" />
-                        <span className="text-sm font-semibold text-foreground">Definir Precio de Venta Unitario (PVU)</span>
+                        <span className="text-sm font-bold text-foreground">Definir Precio de Venta Unitario (PVU)</span>
                         {!hasUnitPrice ? (
-                          <Badge variant="outline" className="text-[11px] font-medium text-amber-600 dark:text-amber-400 border-amber-500/30 bg-amber-500/10">
+                          <Badge variant="outline" className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 border-amber-500/30 bg-amber-500/10 whitespace-nowrap py-0.5 px-2.5 rounded-lg">
                             Se requiere precio para unidades
                           </Badge>
                         ) : (
-                          <Badge variant="outline" className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 border-emerald-500/30 bg-emerald-500/10">
+                          <Badge variant="outline" className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 border-emerald-500/30 bg-emerald-500/10 whitespace-nowrap py-0.5 px-2.5 rounded-lg">
                             Precio Configurado
                           </Badge>
                         )}
@@ -1265,10 +1681,10 @@ function AnalysisCore() {
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
                       <div className="space-y-1.5">
-                        <label className="text-xs font-medium text-muted-foreground flex items-center justify-between">
+                        <label className="text-xs font-semibold text-muted-foreground flex items-center justify-between">
                           <span>Precio Unitario - Periodo Actual ($)</span>
                           {unitPriceActual && (
-                            <span className="text-[11px] text-primary font-semibold">
+                            <span className="text-[11px] text-primary font-bold">
                               $ {parseFloat(unitPriceActual.replace(',', '.') || '0').toLocaleString('es-ES', { minimumFractionDigits: 2 })}
                             </span>
                           )}
@@ -1279,16 +1695,16 @@ function AnalysisCore() {
                           min="0.01"
                           placeholder="Ej. 1250.00"
                           value={unitPriceActual}
-                          onChange={(e) => setUnitPriceActual(e.target.value)}
-                          className="h-9 bg-background"
+                          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setUnitPriceActual(e.target.value)}
+                          className="h-9 bg-background font-medium"
                         />
                       </div>
 
                       <div className="space-y-1.5">
-                        <label className="text-xs font-medium text-muted-foreground flex items-center justify-between">
+                        <label className="text-xs font-semibold text-muted-foreground flex items-center justify-between">
                           <span>Precio Unitario - Periodo Anterior ($)</span>
                           {unitPriceAnterior && (
-                            <span className="text-[11px] text-muted-foreground font-semibold">
+                            <span className="text-[11px] text-muted-foreground font-bold">
                               $ {parseFloat(unitPriceAnterior.replace(',', '.') || '0').toLocaleString('es-ES', { minimumFractionDigits: 2 })}
                             </span>
                           )}
@@ -1299,251 +1715,159 @@ function AnalysisCore() {
                           min="0.01"
                           placeholder="Ej. 1100.00 (opcional)"
                           value={unitPriceAnterior}
-                          onChange={(e) => setUnitPriceAnterior(e.target.value)}
-                          className="h-9 bg-background"
+                          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setUnitPriceAnterior(e.target.value)}
+                          className="h-9 bg-background font-medium"
                         />
                       </div>
                     </div>
                   </div>
 
-                  {/* Grid de Métricas Principales de Punto de Equilibrio */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {/* Grid de 4 Métricas Comparativas (Actual vs Anterior sin solapamientos) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                     {/* Tarjeta 1: Punto de Equilibrio */}
-                    <div className="p-4 rounded-xl border bg-card shadow-sm flex flex-col justify-between">
-                      <div className="flex items-center justify-between pb-2">
-                        <span className="text-sm font-semibold text-foreground">
+                    <div className="p-4 sm:p-5 rounded-2xl border border-border/80 bg-card shadow-xs flex flex-col justify-between space-y-3 min-w-0 overflow-hidden">
+                      <div className="flex items-start justify-between gap-2 pb-2 border-b border-border/60 min-h-[44px]">
+                        <span className="text-xs sm:text-sm font-bold text-foreground leading-tight">
                           {breakEvenViewMode === 'units' ? 'Punto de Equilibrio (u)' : breakEvenViewMode === 'both' ? 'Punto de Equilibrio' : 'Punto de Equilibrio ($)'}
                         </span>
-                        <Badge variant="secondary">
+                        <Badge variant="outline" className="text-[10px] font-semibold bg-blue-50/80 text-blue-700 border-blue-200/80 dark:bg-blue-950/40 dark:text-blue-300 shrink-0 whitespace-nowrap">
                           {breakEvenViewMode === 'units' ? 'Unidades Mínimas' : 'Ventas Mínimas'}
                         </Badge>
                       </div>
-                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border/60">
-                        <div className="flex flex-col min-w-0">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Actual</span>
-                          {breakEvenViewMode === 'money' && (
-                            <span className="text-sm sm:text-base xl:text-lg font-bold text-primary whitespace-nowrap tabular-nums tracking-tight" title={beData?.periodoActual?.puntoEquilibrioVentas !== null ? `$ ${formatNumber(beData?.periodoActual?.puntoEquilibrioVentas)}` : '-'}>
-                              {beData?.periodoActual?.puntoEquilibrioVentas !== null ? `$ ${formatNumber(beData?.periodoActual?.puntoEquilibrioVentas)}` : '-'}
-                            </span>
-                          )}
-                          {breakEvenViewMode === 'units' && (
-                            <span className="text-sm sm:text-base xl:text-lg font-bold text-primary whitespace-nowrap tabular-nums tracking-tight" title={formatUnits(breakEvenUnits?.periodoActual?.peUnidades)}>
-                              {breakEvenUnits?.periodoActual?.peUnidades !== null ? formatUnits(breakEvenUnits?.periodoActual?.peUnidades) : (unitPriceActual ? '-' : 'Definir PVU')}
-                            </span>
-                          )}
-                          {breakEvenViewMode === 'both' && (
-                            <div className="space-y-0.5">
-                              <div className="text-xs sm:text-sm font-bold text-primary whitespace-nowrap tabular-nums tracking-tight">
-                                {beData?.periodoActual?.puntoEquilibrioVentas !== null ? `$ ${formatNumber(beData?.periodoActual?.puntoEquilibrioVentas)}` : '-'}
+                      <div className="space-y-2 min-w-0">
+                        <div>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-0.5">Periodo Actual</span>
+                          <div className="text-lg sm:text-xl xl:text-2xl font-black text-primary tabular-nums tracking-tight whitespace-nowrap min-w-0 truncate" title={breakEvenViewMode === 'money' && beData?.periodoActual?.puntoEquilibrioVentas !== null ? `$${formatNumber(beData?.periodoActual?.puntoEquilibrioVentas)}` : undefined}>
+                            {breakEvenViewMode === 'money' && (beData?.periodoActual?.puntoEquilibrioVentas !== null ? `$${formatNumber(beData?.periodoActual?.puntoEquilibrioVentas)}` : '-')}
+                            {breakEvenViewMode === 'units' && (breakEvenUnits?.periodoActual?.peUnidades !== null ? `${formatUnits(breakEvenUnits?.periodoActual?.peUnidades)} u` : (unitPriceActual ? '-' : 'Definir PVU'))}
+                            {breakEvenViewMode === 'both' && (
+                              <div>
+                                <div>{beData?.periodoActual?.puntoEquilibrioVentas !== null ? `$${formatNumber(beData?.periodoActual?.puntoEquilibrioVentas)}` : '-'}</div>
+                                <div className="text-xs font-bold text-muted-foreground mt-0.5">
+                                  {breakEvenUnits?.periodoActual?.peUnidades !== null ? `${formatUnits(breakEvenUnits?.periodoActual?.peUnidades)} u` : ''}
+                                </div>
                               </div>
-                              <div className="text-xs font-semibold text-muted-foreground whitespace-nowrap tabular-nums">
-                                {breakEvenUnits?.periodoActual?.peUnidades !== null ? formatUnits(breakEvenUnits?.periodoActual?.peUnidades) : (unitPriceActual ? '-' : 'Sin PVU')}
-                              </div>
-                            </div>
-                          )}
+                            )}
+                          </div>
                         </div>
-                        <div className="flex flex-col min-w-0 border-l border-border/60 pl-2.5">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Anterior</span>
-                          {breakEvenViewMode === 'money' && (
-                            <span className="text-sm sm:text-base xl:text-lg font-bold text-muted-foreground whitespace-nowrap tabular-nums tracking-tight" title={beData?.periodoAnterior?.puntoEquilibrioVentas !== null ? `$ ${formatNumber(beData?.periodoAnterior?.puntoEquilibrioVentas)}` : '-'}>
-                              {beData?.periodoAnterior?.puntoEquilibrioVentas !== null ? `$ ${formatNumber(beData?.periodoAnterior?.puntoEquilibrioVentas)}` : '-'}
-                            </span>
-                          )}
-                          {breakEvenViewMode === 'units' && (
-                            <span className="text-sm sm:text-base xl:text-lg font-bold text-muted-foreground whitespace-nowrap tabular-nums tracking-tight" title={formatUnits(breakEvenUnits?.periodoAnterior?.peUnidades)}>
-                              {breakEvenUnits?.periodoAnterior?.peUnidades !== null ? formatUnits(breakEvenUnits?.periodoAnterior?.peUnidades) : '-'}
-                            </span>
-                          )}
-                          {breakEvenViewMode === 'both' && (
-                            <div className="space-y-0.5">
-                              <div className="text-xs sm:text-sm font-bold text-muted-foreground whitespace-nowrap tabular-nums tracking-tight">
-                                {beData?.periodoAnterior?.puntoEquilibrioVentas !== null ? `$ ${formatNumber(beData?.periodoAnterior?.puntoEquilibrioVentas)}` : '-'}
-                              </div>
-                              <div className="text-xs font-semibold text-muted-foreground/80 whitespace-nowrap tabular-nums">
-                                {breakEvenUnits?.periodoAnterior?.peUnidades !== null ? formatUnits(breakEvenUnits?.periodoAnterior?.peUnidades) : '-'}
-                              </div>
-                            </div>
-                          )}
+                        <div className="pt-2 border-t border-border/60 flex items-center justify-between text-xs text-muted-foreground">
+                          <span className="font-medium">Anterior:</span>
+                          <span className="font-semibold text-foreground/80 tabular-nums whitespace-nowrap">
+                            {breakEvenViewMode === 'money' && (beData?.periodoAnterior?.puntoEquilibrioVentas !== null ? `$${formatNumber(beData?.periodoAnterior?.puntoEquilibrioVentas)}` : '-')}
+                            {breakEvenViewMode === 'units' && (breakEvenUnits?.periodoAnterior?.peUnidades !== null ? `${formatUnits(breakEvenUnits?.periodoAnterior?.peUnidades)} u` : '-')}
+                            {breakEvenViewMode === 'both' && (beData?.periodoAnterior?.puntoEquilibrioVentas !== null ? `$${formatNumber(beData?.periodoAnterior?.puntoEquilibrioVentas)}` : '-')}
+                          </span>
                         </div>
                       </div>
                     </div>
 
                     {/* Tarjeta 2: Margen de Seguridad */}
-                    <div className="p-4 rounded-xl border bg-card shadow-sm flex flex-col justify-between">
-                      <div className="flex items-center justify-between pb-2">
-                        <span className="text-sm font-semibold text-foreground">
+                    <div className="p-4 sm:p-5 rounded-2xl border border-border/80 bg-card shadow-xs flex flex-col justify-between space-y-3 min-w-0 overflow-hidden">
+                      <div className="flex items-start justify-between gap-2 pb-2 border-b border-border/60 min-h-[44px]">
+                        <span className="text-xs sm:text-sm font-bold text-foreground leading-tight">
                           {breakEvenViewMode === 'units' ? 'Margen Seguridad (u)' : breakEvenViewMode === 'both' ? 'Margen de Seguridad' : 'Margen de Seguridad ($)'}
                         </span>
-                        <Badge variant="outline">
+                        <Badge variant="outline" className="text-[10px] font-semibold bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 shrink-0 whitespace-nowrap">
                           {breakEvenViewMode === 'units' ? 'Colchón (u)' : 'Colchón ($)'}
                         </Badge>
                       </div>
-                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border/60">
-                        <div className="flex flex-col min-w-0">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Actual</span>
-                          {breakEvenViewMode === 'money' && (
-                            <span className="text-sm sm:text-base xl:text-lg font-bold text-foreground whitespace-nowrap tabular-nums tracking-tight" title={beData?.periodoActual?.margenSeguridadMonto !== null ? `$ ${formatNumber(beData?.periodoActual?.margenSeguridadMonto)}` : '-'}>
-                              {beData?.periodoActual?.margenSeguridadMonto !== null ? `$ ${formatNumber(beData?.periodoActual?.margenSeguridadMonto)}` : '-'}
-                            </span>
-                          )}
-                          {breakEvenViewMode === 'units' && (
-                            <span className="text-sm sm:text-base xl:text-lg font-bold text-foreground whitespace-nowrap tabular-nums tracking-tight" title={formatUnits(breakEvenUnits?.periodoActual?.margenSeguridadUnidades)}>
-                              {breakEvenUnits?.periodoActual?.margenSeguridadUnidades !== null ? formatUnits(breakEvenUnits?.periodoActual?.margenSeguridadUnidades) : '-'}
-                            </span>
-                          )}
-                          {breakEvenViewMode === 'both' && (
-                            <div className="space-y-0.5">
-                              <div className="text-xs sm:text-sm font-bold text-foreground whitespace-nowrap tabular-nums tracking-tight">
-                                {beData?.periodoActual?.margenSeguridadMonto !== null ? `$ ${formatNumber(beData?.periodoActual?.margenSeguridadMonto)}` : '-'}
+                      <div className="space-y-2 min-w-0">
+                        <div>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-0.5">Periodo Actual</span>
+                          <div className="text-lg sm:text-xl xl:text-2xl font-black text-foreground tabular-nums tracking-tight whitespace-nowrap min-w-0 truncate" title={breakEvenViewMode === 'money' && beData?.periodoActual?.margenSeguridadMonto !== null ? `$${formatNumber(beData?.periodoActual?.margenSeguridadMonto)}` : undefined}>
+                            {breakEvenViewMode === 'money' && (beData?.periodoActual?.margenSeguridadMonto !== null ? `$${formatNumber(beData?.periodoActual?.margenSeguridadMonto)}` : '-')}
+                            {breakEvenViewMode === 'units' && (breakEvenUnits?.periodoActual?.margenSeguridadUnidades !== null ? `${formatUnits(breakEvenUnits?.periodoActual?.margenSeguridadUnidades)} u` : '-')}
+                            {breakEvenViewMode === 'both' && (
+                              <div>
+                                <div>{beData?.periodoActual?.margenSeguridadMonto !== null ? `$${formatNumber(beData?.periodoActual?.margenSeguridadMonto)}` : '-'}</div>
+                                <div className="text-xs font-bold text-muted-foreground mt-0.5">
+                                  {breakEvenUnits?.periodoActual?.margenSeguridadUnidades !== null ? `${formatUnits(breakEvenUnits?.periodoActual?.margenSeguridadUnidades)} u` : ''}
+                                </div>
                               </div>
-                              <div className="text-xs font-semibold text-muted-foreground whitespace-nowrap tabular-nums">
-                                {breakEvenUnits?.periodoActual?.margenSeguridadUnidades !== null ? formatUnits(breakEvenUnits?.periodoActual?.margenSeguridadUnidades) : '-'}
-                              </div>
-                            </div>
-                          )}
+                            )}
+                          </div>
                         </div>
-                        <div className="flex flex-col min-w-0 border-l border-border/60 pl-2.5">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Anterior</span>
-                          {breakEvenViewMode === 'money' && (
-                            <span className="text-sm sm:text-base xl:text-lg font-bold text-muted-foreground whitespace-nowrap tabular-nums tracking-tight" title={beData?.periodoAnterior?.margenSeguridadMonto !== null ? `$ ${formatNumber(beData?.periodoAnterior?.margenSeguridadMonto)}` : '-'}>
-                              {beData?.periodoAnterior?.margenSeguridadMonto !== null ? `$ ${formatNumber(beData?.periodoAnterior?.margenSeguridadMonto)}` : '-'}
-                            </span>
-                          )}
-                          {breakEvenViewMode === 'units' && (
-                            <span className="text-sm sm:text-base xl:text-lg font-bold text-muted-foreground whitespace-nowrap tabular-nums tracking-tight" title={formatUnits(breakEvenUnits?.periodoAnterior?.margenSeguridadUnidades)}>
-                              {breakEvenUnits?.periodoAnterior?.margenSeguridadUnidades !== null ? formatUnits(breakEvenUnits?.periodoAnterior?.margenSeguridadUnidades) : '-'}
-                            </span>
-                          )}
-                          {breakEvenViewMode === 'both' && (
-                            <div className="space-y-0.5">
-                              <div className="text-xs sm:text-sm font-bold text-muted-foreground whitespace-nowrap tabular-nums tracking-tight">
-                                {beData?.periodoAnterior?.margenSeguridadMonto !== null ? `$ ${formatNumber(beData?.periodoAnterior?.margenSeguridadMonto)}` : '-'}
-                              </div>
-                              <div className="text-xs font-semibold text-muted-foreground/80 whitespace-nowrap tabular-nums">
-                                {breakEvenUnits?.periodoAnterior?.margenSeguridadUnidades !== null ? formatUnits(breakEvenUnits?.periodoAnterior?.margenSeguridadUnidades) : '-'}
-                              </div>
-                            </div>
-                          )}
+                        <div className="pt-2 border-t border-border/60 flex items-center justify-between text-xs text-muted-foreground">
+                          <span className="font-medium">Anterior:</span>
+                          <span className="font-semibold text-foreground/80 tabular-nums whitespace-nowrap">
+                            {breakEvenViewMode === 'money' && (beData?.periodoAnterior?.margenSeguridadMonto !== null ? `$${formatNumber(beData?.periodoAnterior?.margenSeguridadMonto)}` : '-')}
+                            {breakEvenViewMode === 'units' && (breakEvenUnits?.periodoAnterior?.margenSeguridadUnidades !== null ? `${formatUnits(breakEvenUnits?.periodoAnterior?.margenSeguridadUnidades)} u` : '-')}
+                            {breakEvenViewMode === 'both' && (beData?.periodoAnterior?.margenSeguridadMonto !== null ? `$${formatNumber(beData?.periodoAnterior?.margenSeguridadMonto)}` : '-')}
+                          </span>
                         </div>
                       </div>
                     </div>
 
                     {/* Tarjeta 3: Margen de Contribución */}
-                    <div className="p-4 rounded-xl border bg-card shadow-sm flex flex-col justify-between">
-                      <div className="flex items-center justify-between pb-2">
-                        <span className="text-sm font-semibold text-foreground">
+                    <div className="p-4 sm:p-5 rounded-2xl border border-border/80 bg-card shadow-xs flex flex-col justify-between space-y-3 min-w-0 overflow-hidden">
+                      <div className="flex items-start justify-between gap-2 pb-2 border-b border-border/60 min-h-[44px]">
+                        <span className="text-xs sm:text-sm font-bold text-foreground leading-tight">
                           {breakEvenViewMode === 'units' ? 'Margen Contrib. Unitario (MCU)' : breakEvenViewMode === 'both' ? 'Margen Contribución' : 'Margen Contribución ($)'}
                         </span>
-                        <Badge variant="outline">
+                        <Badge variant="outline" className="text-[10px] font-semibold bg-emerald-50/80 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-300 shrink-0 whitespace-nowrap">
                           {breakEvenViewMode === 'units' ? 'PVU - CVU' : 'Ventas - C.V.'}
                         </Badge>
                       </div>
-                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border/60">
-                        <div className="flex flex-col min-w-0">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Actual</span>
-                          {breakEvenViewMode === 'money' && (
-                            <span className="text-sm sm:text-base xl:text-lg font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap tabular-nums tracking-tight" title={beData?.periodoActual?.margenContribucion !== null ? `$ ${formatNumber(beData?.periodoActual?.margenContribucion)}` : '-'}>
-                              {beData?.periodoActual?.margenContribucion !== null ? `$ ${formatNumber(beData?.periodoActual?.margenContribucion)}` : '-'}
-                            </span>
-                          )}
-                          {breakEvenViewMode === 'units' && (
-                            <span className="text-sm sm:text-base xl:text-lg font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap tabular-nums tracking-tight" title={breakEvenUnits?.periodoActual?.margenContribucionUnitario !== null ? `$ ${formatNumber(breakEvenUnits?.periodoActual?.margenContribucionUnitario)}` : '-'}>
-                              {breakEvenUnits?.periodoActual?.margenContribucionUnitario !== null ? `$ ${formatNumber(breakEvenUnits?.periodoActual?.margenContribucionUnitario)}` : '-'}
-                            </span>
-                          )}
-                          {breakEvenViewMode === 'both' && (
-                            <div className="space-y-0.5">
-                              <div className="text-xs sm:text-sm font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap tabular-nums tracking-tight">
-                                {beData?.periodoActual?.margenContribucion !== null ? `$ ${formatNumber(beData?.periodoActual?.margenContribucion)}` : '-'}
+                      <div className="space-y-2 min-w-0">
+                        <div>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-0.5">Periodo Actual</span>
+                          <div className="text-lg sm:text-xl xl:text-2xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums tracking-tight whitespace-nowrap min-w-0 truncate" title={breakEvenViewMode === 'money' && beData?.periodoActual?.margenContribucion !== null ? `$${formatNumber(beData?.periodoActual?.margenContribucion)}` : undefined}>
+                            {breakEvenViewMode === 'money' && (beData?.periodoActual?.margenContribucion !== null ? `$${formatNumber(beData?.periodoActual?.margenContribucion)}` : '-')}
+                            {breakEvenViewMode === 'units' && (breakEvenUnits?.periodoActual?.margenContribucionUnitario !== null ? `$${formatNumber(breakEvenUnits?.periodoActual?.margenContribucionUnitario)}` : '-')}
+                            {breakEvenViewMode === 'both' && (
+                              <div>
+                                <div>{beData?.periodoActual?.margenContribucion !== null ? `$${formatNumber(beData?.periodoActual?.margenContribucion)}` : '-'}</div>
+                                <div className="text-xs font-bold text-muted-foreground mt-0.5">
+                                  MCU: {breakEvenUnits?.periodoActual?.margenContribucionUnitario !== null ? `$${formatNumber(breakEvenUnits?.periodoActual?.margenContribucionUnitario)}` : '-'}
+                                </div>
                               </div>
-                              <div className="text-xs font-semibold text-muted-foreground whitespace-nowrap tabular-nums">
-                                MCU: {breakEvenUnits?.periodoActual?.margenContribucionUnitario !== null ? `$ ${formatNumber(breakEvenUnits?.periodoActual?.margenContribucionUnitario)}` : '-'}
-                              </div>
-                            </div>
-                          )}
+                            )}
+                          </div>
                         </div>
-                        <div className="flex flex-col min-w-0 border-l border-border/60 pl-2.5">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Anterior</span>
-                          {breakEvenViewMode === 'money' && (
-                            <span className="text-sm sm:text-base xl:text-lg font-bold text-muted-foreground whitespace-nowrap tabular-nums tracking-tight" title={beData?.periodoAnterior?.margenContribucion !== null ? `$ ${formatNumber(beData?.periodoAnterior?.margenContribucion)}` : '-'}>
-                              {beData?.periodoAnterior?.margenContribucion !== null ? `$ ${formatNumber(beData?.periodoAnterior?.margenContribucion)}` : '-'}
-                            </span>
-                          )}
-                          {breakEvenViewMode === 'units' && (
-                            <span className="text-sm sm:text-base xl:text-lg font-bold text-muted-foreground whitespace-nowrap tabular-nums tracking-tight" title={breakEvenUnits?.periodoAnterior?.margenContribucionUnitario !== null ? `$ ${formatNumber(breakEvenUnits?.periodoAnterior?.margenContribucionUnitario)}` : '-'}>
-                              {breakEvenUnits?.periodoAnterior?.margenContribucionUnitario !== null ? `$ ${formatNumber(breakEvenUnits?.periodoAnterior?.margenContribucionUnitario)}` : '-'}
-                            </span>
-                          )}
-                          {breakEvenViewMode === 'both' && (
-                            <div className="space-y-0.5">
-                              <div className="text-xs sm:text-sm font-bold text-muted-foreground whitespace-nowrap tabular-nums tracking-tight">
-                                {beData?.periodoAnterior?.margenContribucion !== null ? `$ ${formatNumber(beData?.periodoAnterior?.margenContribucion)}` : '-'}
-                              </div>
-                              <div className="text-xs font-semibold text-muted-foreground/80 whitespace-nowrap tabular-nums">
-                                MCU: {breakEvenUnits?.periodoAnterior?.margenContribucionUnitario !== null ? `$ ${formatNumber(breakEvenUnits?.periodoAnterior?.margenContribucionUnitario)}` : '-'}
-                              </div>
-                            </div>
-                          )}
+                        <div className="pt-2 border-t border-border/60 flex items-center justify-between text-xs text-muted-foreground">
+                          <span className="font-medium">Anterior:</span>
+                          <span className="font-semibold text-foreground/80 tabular-nums whitespace-nowrap">
+                            {breakEvenViewMode === 'money' && (beData?.periodoAnterior?.margenContribucion !== null ? `$${formatNumber(beData?.periodoAnterior?.margenContribucion)}` : '-')}
+                            {breakEvenViewMode === 'units' && (breakEvenUnits?.periodoAnterior?.margenContribucionUnitario !== null ? `$${formatNumber(breakEvenUnits?.periodoAnterior?.margenContribucionUnitario)}` : '-')}
+                            {breakEvenViewMode === 'both' && (beData?.periodoAnterior?.margenContribucion !== null ? `$${formatNumber(beData?.periodoAnterior?.margenContribucion)}` : '-')}
+                          </span>
                         </div>
                       </div>
                     </div>
 
                     {/* Tarjeta 4: Razón Contribución / Ventas Físicas */}
-                    <div className="p-4 rounded-xl border bg-card shadow-sm flex flex-col justify-between">
-                      <div className="flex items-center justify-between pb-2">
-                        <span className="text-sm font-semibold text-foreground">
+                    <div className="p-4 sm:p-5 rounded-2xl border border-border/80 bg-card shadow-xs flex flex-col justify-between space-y-3 min-w-0 overflow-hidden">
+                      <div className="flex items-start justify-between gap-2 pb-2 border-b border-border/60 min-h-[44px]">
+                        <span className="text-xs sm:text-sm font-bold text-foreground leading-tight">
                           {breakEvenViewMode === 'units' ? 'Ventas Totales (u)' : breakEvenViewMode === 'both' ? 'Razón MC / Ventas (u)' : 'Razón Contribución (%)'}
                         </span>
-                        <Badge variant="outline">
+                        <Badge variant="outline" className="text-[10px] font-semibold bg-purple-50/80 text-purple-700 border-purple-200/80 dark:bg-purple-950/40 dark:text-purple-300 shrink-0 whitespace-nowrap">
                           {breakEvenViewMode === 'units' ? 'Volumen Físico' : 'MC / Ventas'}
                         </Badge>
                       </div>
-                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border/60">
-                        <div className="flex flex-col min-w-0">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Actual</span>
-                          {breakEvenViewMode === 'money' && (
-                            <span className="text-sm sm:text-base xl:text-lg font-bold text-foreground whitespace-nowrap tabular-nums tracking-tight" title={formatPercent((beData?.periodoActual?.razonMargenContribucion ?? null) !== null ? (beData?.periodoActual?.razonMargenContribucion * 100) : null)}>
-                              {formatPercent((beData?.periodoActual?.razonMargenContribucion ?? null) !== null ? (beData?.periodoActual?.razonMargenContribucion * 100) : null)}
-                            </span>
-                          )}
-                          {breakEvenViewMode === 'units' && (
-                            <span className="text-sm sm:text-base xl:text-lg font-bold text-foreground whitespace-nowrap tabular-nums tracking-tight" title={formatUnits(breakEvenUnits?.periodoActual?.ventasUnidades)}>
-                              {breakEvenUnits?.periodoActual?.ventasUnidades !== null ? formatUnits(breakEvenUnits?.periodoActual?.ventasUnidades) : '-'}
-                            </span>
-                          )}
-                          {breakEvenViewMode === 'both' && (
-                            <div className="space-y-0.5">
-                              <div className="text-xs sm:text-sm font-bold text-foreground whitespace-nowrap tabular-nums tracking-tight">
-                                {formatPercent((beData?.periodoActual?.razonMargenContribucion ?? null) !== null ? (beData?.periodoActual?.razonMargenContribucion * 100) : null)}
+                      <div className="space-y-2 min-w-0">
+                        <div>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-0.5">Periodo Actual</span>
+                          <div className="text-lg sm:text-xl xl:text-2xl font-black text-foreground tabular-nums tracking-tight whitespace-nowrap min-w-0 truncate">
+                            {breakEvenViewMode === 'money' && (formatPercent((beData?.periodoActual?.razonMargenContribucion ?? null) !== null ? (beData?.periodoActual?.razonMargenContribucion * 100) : null))}
+                            {breakEvenViewMode === 'units' && (breakEvenUnits?.periodoActual?.ventasUnidades !== null ? formatUnits(breakEvenUnits?.periodoActual?.ventasUnidades) : '-')}
+                            {breakEvenViewMode === 'both' && (
+                              <div>
+                                <div>{formatPercent((beData?.periodoActual?.razonMargenContribucion ?? null) !== null ? (beData?.periodoActual?.razonMargenContribucion * 100) : null)}</div>
+                                <div className="text-xs font-bold text-muted-foreground mt-0.5">
+                                  Vol: {breakEvenUnits?.periodoActual?.ventasUnidades !== null ? formatUnits(breakEvenUnits?.periodoActual?.ventasUnidades) : '-'}
+                                </div>
                               </div>
-                              <div className="text-xs font-semibold text-muted-foreground whitespace-nowrap tabular-nums">
-                                Vol: {breakEvenUnits?.periodoActual?.ventasUnidades !== null ? formatUnits(breakEvenUnits?.periodoActual?.ventasUnidades) : '-'}
-                              </div>
-                            </div>
-                          )}
+                            )}
+                          </div>
                         </div>
-                        <div className="flex flex-col min-w-0 border-l border-border/60 pl-2.5">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Anterior</span>
-                          {breakEvenViewMode === 'money' && (
-                            <span className="text-sm sm:text-base xl:text-lg font-bold text-muted-foreground whitespace-nowrap tabular-nums tracking-tight" title={formatPercent((beData?.periodoAnterior?.razonMargenContribucion ?? null) !== null ? (beData?.periodoAnterior?.razonMargenContribucion * 100) : null)}>
-                              {formatPercent((beData?.periodoAnterior?.razonMargenContribucion ?? null) !== null ? (beData?.periodoAnterior?.razonMargenContribucion * 100) : null)}
-                            </span>
-                          )}
-                          {breakEvenViewMode === 'units' && (
-                            <span className="text-sm sm:text-base xl:text-lg font-bold text-muted-foreground whitespace-nowrap tabular-nums tracking-tight" title={formatUnits(breakEvenUnits?.periodoAnterior?.ventasUnidades)}>
-                              {breakEvenUnits?.periodoAnterior?.ventasUnidades !== null ? formatUnits(breakEvenUnits?.periodoAnterior?.ventasUnidades) : '-'}
-                            </span>
-                          )}
-                          {breakEvenViewMode === 'both' && (
-                            <div className="space-y-0.5">
-                              <div className="text-xs sm:text-sm font-bold text-muted-foreground whitespace-nowrap tabular-nums tracking-tight">
-                                {formatPercent((beData?.periodoAnterior?.razonMargenContribucion ?? null) !== null ? (beData?.periodoAnterior?.razonMargenContribucion * 100) : null)}
-                              </div>
-                              <div className="text-xs font-semibold text-muted-foreground/80 whitespace-nowrap tabular-nums">
-                                Vol: {breakEvenUnits?.periodoAnterior?.ventasUnidades !== null ? formatUnits(breakEvenUnits?.periodoAnterior?.ventasUnidades) : '-'}
-                              </div>
-                            </div>
-                          )}
+                        <div className="pt-2 border-t border-border/60 flex items-center justify-between text-xs text-muted-foreground">
+                          <span className="font-medium">Anterior:</span>
+                          <span className="font-semibold text-foreground/80 tabular-nums whitespace-nowrap">
+                            {breakEvenViewMode === 'money' && (formatPercent((beData?.periodoAnterior?.razonMargenContribucion ?? null) !== null ? (beData?.periodoAnterior?.razonMargenContribucion * 100) : null))}
+                            {breakEvenViewMode === 'units' && (breakEvenUnits?.periodoAnterior?.ventasUnidades !== null ? formatUnits(breakEvenUnits?.periodoAnterior?.ventasUnidades) : '-')}
+                            {breakEvenViewMode === 'both' && (formatPercent((beData?.periodoAnterior?.razonMargenContribucion ?? null) !== null ? (beData?.periodoAnterior?.razonMargenContribucion * 100) : null))}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -1617,43 +1941,43 @@ function AnalysisCore() {
                         <TableBody>
                           <TableRow>
                             <TableCell className="font-medium">Precio de Venta Unitario (PVU)</TableCell>
-                            <TableCell className="text-right text-muted-foreground">
-                              {breakEvenUnits?.periodoAnterior?.pvu ? `$ ${formatNumber(breakEvenUnits.periodoAnterior.pvu)}` : '-'}
+                            <TableCell className="text-right text-muted-foreground whitespace-nowrap">
+                              {breakEvenUnits?.periodoAnterior?.pvu ? `$${formatNumber(breakEvenUnits.periodoAnterior.pvu)}` : '-'}
                             </TableCell>
-                            <TableCell className="text-right font-semibold text-primary">
-                              {breakEvenUnits?.periodoActual?.pvu ? `$ ${formatNumber(breakEvenUnits.periodoActual.pvu)}` : '-'}
+                            <TableCell className="text-right font-semibold text-primary whitespace-nowrap">
+                              {breakEvenUnits?.periodoActual?.pvu ? `$${formatNumber(breakEvenUnits.periodoActual.pvu)}` : '-'}
                             </TableCell>
-                            <TableCell className="text-right">
+                            <TableCell className="text-right whitespace-nowrap">
                               {breakEvenUnits?.periodoActual?.pvu && breakEvenUnits?.periodoAnterior?.pvu
-                                ? `${breakEvenUnits.periodoActual.pvu - breakEvenUnits.periodoAnterior.pvu > 0 ? '+' : ''}$ ${formatNumber(breakEvenUnits.periodoActual.pvu - breakEvenUnits.periodoAnterior.pvu)}`
+                                ? `${breakEvenUnits.periodoActual.pvu - breakEvenUnits.periodoAnterior.pvu > 0 ? '+' : ''}$${formatNumber(breakEvenUnits.periodoActual.pvu - breakEvenUnits.periodoAnterior.pvu)}`
                                 : '-'}
                             </TableCell>
                           </TableRow>
                           <TableRow>
                             <TableCell className="font-medium text-red-600">Costo Variable Unitario (CVU)</TableCell>
-                            <TableCell className="text-right text-muted-foreground">
-                              {breakEvenUnits?.periodoAnterior?.costoVariableUnitario ? `$ ${formatNumber(breakEvenUnits.periodoAnterior.costoVariableUnitario)}` : '-'}
+                            <TableCell className="text-right text-muted-foreground whitespace-nowrap">
+                              {breakEvenUnits?.periodoAnterior?.costoVariableUnitario ? `$${formatNumber(breakEvenUnits.periodoAnterior.costoVariableUnitario)}` : '-'}
                             </TableCell>
-                            <TableCell className="text-right font-semibold text-red-600">
-                              {breakEvenUnits?.periodoActual?.costoVariableUnitario ? `$ ${formatNumber(breakEvenUnits.periodoActual.costoVariableUnitario)}` : '-'}
+                            <TableCell className="text-right font-semibold text-red-600 whitespace-nowrap">
+                              {breakEvenUnits?.periodoActual?.costoVariableUnitario ? `$${formatNumber(breakEvenUnits.periodoActual.costoVariableUnitario)}` : '-'}
                             </TableCell>
-                            <TableCell className="text-right">
+                            <TableCell className="text-right whitespace-nowrap">
                               {breakEvenUnits?.periodoActual?.costoVariableUnitario && breakEvenUnits?.periodoAnterior?.costoVariableUnitario
-                                ? `${breakEvenUnits.periodoActual.costoVariableUnitario - breakEvenUnits.periodoAnterior.costoVariableUnitario > 0 ? '+' : ''}$ ${formatNumber(breakEvenUnits.periodoActual.costoVariableUnitario - breakEvenUnits.periodoAnterior.costoVariableUnitario)}`
+                                ? `${breakEvenUnits.periodoActual.costoVariableUnitario - breakEvenUnits.periodoAnterior.costoVariableUnitario > 0 ? '+' : ''}$${formatNumber(breakEvenUnits.periodoActual.costoVariableUnitario - breakEvenUnits.periodoAnterior.costoVariableUnitario)}`
                                 : '-'}
                             </TableCell>
                           </TableRow>
                           <TableRow>
                             <TableCell className="font-medium text-emerald-600 dark:text-emerald-400">Margen de Contribución Unitario (MCU = PVU - CVU)</TableCell>
-                            <TableCell className="text-right text-muted-foreground">
-                              {breakEvenUnits?.periodoAnterior?.margenContribucionUnitario ? `$ ${formatNumber(breakEvenUnits.periodoAnterior.margenContribucionUnitario)}` : '-'}
+                            <TableCell className="text-right text-muted-foreground whitespace-nowrap">
+                              {breakEvenUnits?.periodoAnterior?.margenContribucionUnitario ? `$${formatNumber(breakEvenUnits.periodoAnterior.margenContribucionUnitario)}` : '-'}
                             </TableCell>
-                            <TableCell className="text-right font-semibold text-emerald-600 dark:text-emerald-400">
-                              {breakEvenUnits?.periodoActual?.margenContribucionUnitario ? `$ ${formatNumber(breakEvenUnits.periodoActual.margenContribucionUnitario)}` : '-'}
+                            <TableCell className="text-right font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                              {breakEvenUnits?.periodoActual?.margenContribucionUnitario ? `$${formatNumber(breakEvenUnits.periodoActual.margenContribucionUnitario)}` : '-'}
                             </TableCell>
-                            <TableCell className="text-right">
+                            <TableCell className="text-right whitespace-nowrap">
                               {breakEvenUnits?.periodoActual?.margenContribucionUnitario && breakEvenUnits?.periodoAnterior?.margenContribucionUnitario
-                                ? `${breakEvenUnits.periodoActual.margenContribucionUnitario - breakEvenUnits.periodoAnterior.margenContribucionUnitario > 0 ? '+' : ''}$ ${formatNumber(breakEvenUnits.periodoActual.margenContribucionUnitario - breakEvenUnits.periodoAnterior.margenContribucionUnitario)}`
+                                ? `${breakEvenUnits.periodoActual.margenContribucionUnitario - breakEvenUnits.periodoAnterior.margenContribucionUnitario > 0 ? '+' : ''}$${formatNumber(breakEvenUnits.periodoActual.margenContribucionUnitario - breakEvenUnits.periodoAnterior.margenContribucionUnitario)}`
                                 : '-'}
                             </TableCell>
                           </TableRow>
@@ -1698,36 +2022,186 @@ function AnalysisCore() {
                     />
                   )}
 
-                  {/* Gráfico Clásico de Punto de Equilibrio */}
-                  <BreakEvenChart breakEvenData={beData} breakEvenUnits={breakEvenUnits} />
-                </CardContent>
+                  {/* SECCIÓN DE LA GRÁFICA: Tarjetas Arriba, Gráfica en Medio, Zonas Abajo */}
+                  {(() => {
+                    const currentBe = breakEvenPeriod === 'actual' ? beData?.periodoActual : beData?.periodoAnterior;
+                    const currentUnits = breakEvenPeriod === 'actual' ? breakEvenUnits?.periodoActual : breakEvenUnits?.periodoAnterior;
+                    const currentUnitPrice = breakEvenPeriod === 'actual' ? unitPriceActual : unitPriceAnterior;
+
+                    const ventas = currentBe?.ventas ?? 0;
+                    const peVentas = currentBe?.puntoEquilibrioVentas ?? 0;
+                    const msMonto = currentBe?.margenSeguridadMonto ?? (ventas > 0 ? (ventas - peVentas) : null);
+                    const msPct = ventas > 0 && msMonto !== null ? (msMonto / ventas) * 100 : (currentBe?.margenSeguridadPorcentaje ?? 0);
+                    const razonMargenContrib = currentBe?.razonMargenContribucion ?? (ventas > 0 && currentBe?.margenContribucion !== null ? (currentBe?.margenContribucion ?? 0) / ventas : 0);
+                    const utilidadPorDolar = razonMargenContrib > 0 ? razonMargenContrib.toFixed(2) : '0.40';
+                    const gaugeAngle = (Math.min(Math.max(msPct, 0), 100) / 100) * 180 - 90;
+
+                    return (
+                      <div className="space-y-5 pt-2">
+                        {/* ARRIBA DE LA GRÁFICA: 3 Tarjetas de Resumen Ejecutivo */}
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                          {/* Tarjeta 1: Punto de Equilibrio */}
+                          <div className="p-5 rounded-2xl border border-border/80 bg-card shadow-xs flex flex-col justify-between min-h-[120px]">
+                            <div className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider flex items-center justify-between">
+                              <span>{breakEvenViewMode === 'units' ? 'PUNTO DE EQUILIBRIO (u)' : breakEvenViewMode === 'both' ? 'PUNTO DE EQUILIBRIO ($ + u)' : 'PUNTO DE EQUILIBRIO ($)'}</span>
+                              <span className="text-[10px] lowercase font-medium text-muted-foreground">({breakEvenPeriod === 'actual' ? 'periodo actual' : 'periodo anterior'})</span>
+                            </div>
+                            <div className="text-xl sm:text-2xl lg:text-3xl font-black text-[#1e3a8a] dark:text-blue-400 tabular-nums tracking-tight my-1 whitespace-nowrap min-w-0">
+                              {breakEvenViewMode === 'money' && (currentBe?.puntoEquilibrioVentas !== null && currentBe?.puntoEquilibrioVentas !== undefined ? `$${formatNumber(currentBe?.puntoEquilibrioVentas)}` : '-')}
+                              {breakEvenViewMode === 'units' && (currentUnits?.peUnidades !== null && currentUnits?.peUnidades !== undefined ? `${formatUnits(currentUnits?.peUnidades)} u` : (currentUnitPrice ? '-' : 'Definir PVU'))}
+                              {breakEvenViewMode === 'both' && (
+                                <div>
+                                  <div>{currentBe?.puntoEquilibrioVentas !== null && currentBe?.puntoEquilibrioVentas !== undefined ? `$${formatNumber(currentBe?.puntoEquilibrioVentas)}` : '-'}</div>
+                                  <div className="text-sm font-bold text-muted-foreground mt-0.5">
+                                    {currentUnits?.peUnidades !== null && currentUnits?.peUnidades !== undefined ? `${formatUnits(currentUnits?.peUnidades)} u` : ''}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                            <div className="text-xs text-muted-foreground font-medium">
+                              {breakEvenViewMode === 'units' ? 'Unidades mínimas sin pérdida' : 'Ventas mínimas sin pérdida'}
+                            </div>
+                          </div>
+
+                          {/* Tarjeta 2: Margen de Seguridad con Tacómetro / Gauge */}
+                          <div className="p-5 rounded-2xl border border-border/80 bg-card shadow-xs flex flex-col justify-between min-h-[120px]">
+                            <div className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider flex items-center justify-between">
+                              <span>MARGEN DE SEGURIDAD</span>
+                              <span className="text-[10px] lowercase font-medium text-muted-foreground">({breakEvenPeriod === 'actual' ? 'periodo actual' : 'periodo anterior'})</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-3 my-1">
+                              <div>
+                                <div className="text-2xl sm:text-3xl font-black text-foreground tabular-nums tracking-tight">
+                                  {formatPercent(msPct)}
+                                </div>
+                                <div className="text-xs text-muted-foreground font-medium mt-1 whitespace-nowrap">
+                                  {msMonto !== null ? `$${formatNumber(msMonto)} sobre PE` : '-'}
+                                </div>
+                              </div>
+                              <div className="relative w-16 h-10 flex items-end justify-center shrink-0">
+                                <svg viewBox="0 0 100 55" className="w-full h-full overflow-visible">
+                                  <path
+                                    d="M 10 50 A 40 40 0 0 1 90 50"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="10"
+                                    strokeLinecap="round"
+                                    className="text-slate-200 dark:text-slate-800"
+                                  />
+                                  <path
+                                    d="M 10 50 A 40 40 0 0 1 90 50"
+                                    fill="none"
+                                    stroke="#ea580c"
+                                    strokeWidth="10"
+                                    strokeLinecap="round"
+                                    strokeDasharray="125.6"
+                                    strokeDashoffset={125.6 * (1 - Math.min(Math.max(msPct, 0), 100) / 100)}
+                                  />
+                                  <circle cx="50" cy="50" r="4.5" fill="#1e293b" className="dark:fill-slate-200" />
+                                  <g transform={`rotate(${gaugeAngle} 50 50)`}>
+                                    <line x1="50" y1="50" x2="50" y2="17" stroke="#1e293b" strokeWidth="3" strokeLinecap="round" className="dark:stroke-slate-200" />
+                                  </g>
+                                </svg>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Tarjeta 3: Costos Fijos Totales */}
+                          <div className="p-5 rounded-2xl border border-border/80 bg-card shadow-xs flex flex-col justify-between min-h-[120px]">
+                            <div className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider flex items-center justify-between">
+                              <span>COSTOS FIJOS TOTALES</span>
+                              <span className="text-[10px] lowercase font-medium text-muted-foreground">({breakEvenPeriod === 'actual' ? 'periodo actual' : 'periodo anterior'})</span>
+                            </div>
+                            <div className="flex items-center gap-2.5 text-2xl sm:text-3xl font-black text-foreground tabular-nums tracking-tight my-1">
+                              <svg className="h-7 w-7 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <ellipse cx="12" cy="5" rx="9" ry="3" />
+                                <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+                                <path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3" />
+                              </svg>
+                              <span className="whitespace-nowrap">
+                                {currentBe?.costosFijos !== null && currentBe?.costosFijos !== undefined ? `$${formatNumber(currentBe?.costosFijos)}` : '-'}
+                              </span>
+                            </div>
+                            <div className="text-xs text-muted-foreground font-medium">
+                              Gastos de Operación
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* EN MEDIO: Gráfico Clásico de Punto de Equilibrio */}
+                        <BreakEvenChart
+                          breakEvenData={beData}
+                          breakEvenUnits={breakEvenUnits}
+                          selectedPeriod={breakEvenPeriod}
+                          onPeriodChange={setBreakEvenPeriod}
+                        />
+
+                        {/* DEBAJO DE LA GRÁFICA: 2 Banners de Zonas (Ganancia y Pérdida) */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          {/* Zona de Ganancia */}
+                          <div className="p-4 rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/25 border border-emerald-200/80 dark:border-emerald-800/40 text-emerald-950 dark:text-emerald-200 space-y-1">
+                            <div className="flex items-center gap-2 font-bold text-sm text-emerald-900 dark:text-emerald-300">
+                              <TrendingUp className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                              <span>Zona de Ganancia (Ventas &gt; PE)</span>
+                            </div>
+                            <p className="text-xs sm:text-sm text-emerald-800 dark:text-emerald-300/90 leading-relaxed">
+                              Al superar ventas de <strong>$ {formatNumber(currentBe?.puntoEquilibrioVentas)}</strong>, cada $1 adicional genera <strong>$ {utilidadPorDolar}</strong> de utilidad neta.
+                            </p>
+                          </div>
+
+                          {/* Zona de Pérdida */}
+                          <div className="p-4 rounded-2xl bg-rose-50/80 dark:bg-rose-950/25 border border-rose-200/80 dark:border-rose-800/40 text-rose-950 dark:text-rose-200 space-y-1">
+                            <div className="flex items-center gap-2 font-bold text-sm text-rose-900 dark:text-rose-300">
+                              <ShieldCheck className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                              <span>Zona de Pérdida (Ventas &lt; PE)</span>
+                            </div>
+                            <p className="text-xs sm:text-sm text-rose-800 dark:text-rose-300/90 leading-relaxed">
+                              Con ventas por debajo de <strong>$ {formatNumber(currentBe?.puntoEquilibrioVentas)}</strong>, los ingresos no logran cubrir los costos fijos (<strong>$ {formatNumber(currentBe?.costosFijos)}</strong>).
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}</CardContent>
               </Card>
             </TabsContent>
 
             {/* TAB 4: SISTEMA DUPONT */}
-            <TabsContent value="dupont" className="space-y-6">
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-3">
-                    <BarChart className="text-primary h-5 w-5" />
-                    Sistema DuPont (Desglose del ROE)
-                  </CardTitle>
-                  <CardDescription>
-                    Descompone la Rentabilidad sobre el Patrimonio en Eficiencia Operativa, Productividad de Activos y Apalancamiento Financiero.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-6">
-                  {/* Formula banner */}
-                  <div className="p-4 bg-muted/50 rounded-xl border text-center font-mono text-sm md:text-base">
+            <TabsContent value="dupont" className="space-y-6 m-0">
+              <div className="rounded-3xl border border-border/80 bg-card shadow-xs overflow-hidden">
+                <div className="p-6 md:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60">
+                  <div className="flex items-center gap-3.5">
+                    <div className="p-3 rounded-2xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 shrink-0">
+                      <BarChart className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-lg md:text-xl font-bold tracking-tight text-foreground">
+                        Sistema DuPont (Desglose del ROE)
+                      </h2>
+                      <p className="text-xs md:text-sm text-muted-foreground mt-0.5">
+                        Descompone la Rentabilidad sobre el Patrimonio en Eficiencia Operativa, Productividad de Activos y Apalancamiento Financiero.
+                      </p>
+                    </div>
+                  </div>
+                  <Badge variant="outline" className="text-xs font-semibold px-3 py-1 bg-muted/40 text-muted-foreground border-border/80 self-start sm:self-center">
+                    4 Factores
+                  </Badge>
+                </div>
+
+                <div className="p-6 md:p-8 space-y-6">
+                  {/* Banner de Fórmula Estilizado */}
+                  <div className="p-4 md:p-5 bg-blue-50/60 dark:bg-blue-950/20 rounded-2xl border border-blue-200/70 dark:border-blue-900/40 text-center font-mono text-xs sm:text-sm md:text-base text-foreground font-semibold">
                     <strong>ROE</strong> = Margen Neto (%) × Rotación de Activos (veces) × Multiplicador de Capital
                   </div>
 
+                  {/* 4 Cards de Factores DuPont */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                     {dupontRatios.map((ratio) => (
                       <RatioCard key={ratio.title} {...ratio} />
                     ))}
                   </div>
 
+                  {/* Conclusiones / Evaluación de IA */}
                   {analysisData?.dupont && (
                     <StructuredAIInsights
                       title="Evaluación del Desglose DuPont (ROE)"
@@ -1736,24 +2210,31 @@ function AnalysisCore() {
                     />
                   )}
 
-                  {/* Gráfico de Cascada (Waterfall): Descomposición Factorial del ROE */}
+                  {/* Gráfico de Cascada (Waterfall) al final, debajo de las conclusiones */}
                   <DupontWaterfallChart ratios={analysisResult?.ratios} />
-                </CardContent>
-              </Card>
+                </div>
+              </div>
             </TabsContent>
 
             {/* TAB 5: APALANCAMIENTO */}
-            <TabsContent value="leverage" className="space-y-6">
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <Sliders className="text-primary h-5 w-5" /> Análisis de Apalancamiento (Operativo, Financiero y Total)
-                  </CardTitle>
-                  <CardDescription>
-                    Evalúa la sensibilidad y riesgo de la empresa ante variaciones en el volumen de ventas y deudas financieras.
-                  </CardDescription>
+            <TabsContent value="leverage" className="space-y-6 m-0">
+              <Card className="rounded-3xl border border-border/80 bg-card shadow-xs overflow-hidden">
+                <CardHeader className="p-6 md:p-8 border-b border-border/60">
+                  <div className="flex items-center gap-3.5">
+                    <div className="p-3 rounded-2xl bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 shrink-0">
+                      <Sliders className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <CardTitle className="text-lg md:text-xl font-bold tracking-tight text-foreground">
+                        5. Análisis de Apalancamiento (Operativo, Financiero y Total)
+                      </CardTitle>
+                      <CardDescription className="text-xs md:text-sm text-muted-foreground mt-0.5">
+                        Evalúa la sensibilidad y riesgo de la empresa ante variaciones en el volumen de ventas y deudas financieras.
+                      </CardDescription>
+                    </div>
+                  </div>
                 </CardHeader>
-                <CardContent className="space-y-6">
+                <CardContent className="p-6 md:p-8 space-y-6">
                   {/* Tarjetas de Apalancamiento con tipografía unificada */}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                     {/* GAO */}
@@ -1851,19 +2332,25 @@ function AnalysisCore() {
 
 
             {/* TAB 6: ESTADO DE ORIGEN Y APLICACIÓN (EAF) */}
-            <TabsContent value="flows" className="space-y-6">
+            <TabsContent value="flows" className="space-y-6 m-0">
               {eafData && (
-                <Card className="border shadow-sm">
-                  <CardHeader className="pb-4">
-                    <CardTitle className="flex items-center gap-3 text-lg sm:text-xl font-bold">
-                      <ArrowRightLeft className="text-primary h-5 w-5" />
-                      Estado de Origen y Aplicación de Fondos (EAF)
-                    </CardTitle>
-                    <CardDescription>
-                      Muestra detalladamente cómo la empresa generó fondos (Orígenes) y cómo los utilizó (Aplicaciones) entre ambos períodos.
-                    </CardDescription>
+                <Card className="rounded-3xl border border-border/80 bg-card shadow-xs overflow-hidden">
+                  <CardHeader className="p-6 md:p-8 border-b border-border/60">
+                    <div className="flex items-center gap-3.5">
+                      <div className="p-3 rounded-2xl bg-teal-500/10 text-teal-700 dark:text-teal-400 shrink-0">
+                        <ArrowRightLeft className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <CardTitle className="text-lg md:text-xl font-bold tracking-tight text-foreground">
+                          6. Estado de Origen y Aplicación de Fondos (EAF)
+                        </CardTitle>
+                        <CardDescription className="text-xs md:text-sm text-muted-foreground mt-0.5">
+                          Muestra detalladamente cómo la empresa generó fondos (Orígenes) y cómo los utilizó (Aplicaciones) entre ambos períodos.
+                        </CardDescription>
+                      </div>
+                    </div>
                   </CardHeader>
-                  <CardContent className="space-y-6">
+                  <CardContent className="p-6 md:p-8 space-y-6">
                     <div className="rounded-lg border overflow-x-auto shadow-sm">
                       <Table>
                         <TableHeader>
@@ -1978,8 +2465,38 @@ function AnalysisCore() {
                 </Card>
               )}
             </TabsContent>
-          </Tabs>
-        </div>
+
+            {/* TAB 7: ESTADO DE FLUJOS DE EFECTIVO (EFE DUAL: DIRECTO / INDIRECTO) */}
+            <TabsContent value="efe" className="space-y-6 m-0">
+              <EFECashFlowTab
+                efeDetailed={efeDetailed}
+                formatNumber={formatNumber}
+                efeAnalysis={analysisData?.efe}
+              />
+            </TabsContent>
+
+            {/* TAB 8: PLANEACIÓN Y PRESUPUESTOS MAESTROS */}
+            <TabsContent value="budget" className="space-y-6 m-0">
+              <BudgetPlanningTab financialData={analysisResult?.financialData} formatNumber={formatNumber} />
+            </TabsContent>
+
+            {/* TAB 9: ESTADOS PROFORMA Y REPORTE INTEGRADO */}
+            <TabsContent value="proforma" className="space-y-6 m-0">
+              <ProformaStatementsTab financialData={analysisResult?.financialData} formatNumber={formatNumber} />
+            </TabsContent>
+
+            {/* TAB 10: PRESUPUESTO PERSONAL COMPLEMENTARIO */}
+            <TabsContent value="personalBudget" className="space-y-6 m-0">
+              <PersonalBudgetTab formatNumber={formatNumber} userId={user?.uid} />
+            </TabsContent>
+
+            {/* TAB 11: CONTROL BÁSICO DE INVENTARIOS */}
+            <TabsContent value="inventory" className="space-y-6 m-0">
+              <InventoryControlTab formatNumber={formatNumber} userId={user?.uid} />
+            </TabsContent>
+            </div>
+          </div>
+        </Tabs>
       </main>
     </div>
   );
