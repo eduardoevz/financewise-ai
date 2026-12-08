@@ -1,0 +1,82 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Profiles are created at registration. Reports keep their original owner
+    // and creation date. Budgets and inventory each use one document per user.
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function isValidProfile(data) {
+      return data.keys().hasOnly(['nombre', 'correo', 'areaDeTrabajo', 'fechaRegistro'])
+        && data.nombre is string && data.nombre.size() >= 2 && data.nombre.size() <= 256
+        && data.correo is string && data.correo == request.auth.token.email
+        && data.areaDeTrabajo in ['contabilidad', 'gerencia', 'ventas', 'recursos humanos', 'producción']
+        && data.fechaRegistro is timestamp;
+    }
+
+    function isValidNewReport(data, uid) {
+      return data.keys().hasOnly([
+          'metadatos', 'estadosFinancieros', 'balanceSheet', 'incomeStatement',
+          'fechaCreacion', 'userId'
+        ])
+        && data.userId == uid && data.fechaCreacion == request.time
+        && data.metadatos is map && data.metadatos.userId == uid
+        && data.metadatos.fechaCreacion == request.time
+        && data.estadosFinancieros is map
+        && data.balanceSheet is map && data.incomeStatement is map;
+    }
+
+    function isValidAnalysisUpdate(data) {
+      // Analyze legacy reports without requiring newer fields on existing data.
+      return data.diff(resource.data).affectedKeys().hasOnly([
+          'metadatos', 'estadosFinancieros', 'modulos', 'inteligenciaArtificial',
+          'auditoria', 'analysis', 'ratios', 'verticalHorizontal', 'breakEven',
+          'leverage', 'eaf', 'efe', 'crossAnalysis', 'financialData', 'auditReport',
+          'fechaAnalisis'
+        ])
+        && data.fechaAnalisis == request.time
+        && data.metadatos is map && data.estadosFinancieros is map
+        && data.modulos is map && data.inteligenciaArtificial is map
+        && data.auditoria is map;
+    }
+
+    function isValidBudget(data) {
+      return data.keys().hasOnly(['ingresoNeto', 'items', 'fechaActualizacion'])
+        && data.ingresoNeto is number && data.items is list
+        && data.fechaActualizacion == request.time;
+    }
+
+    function isValidInventory(data) {
+      return data.keys().hasOnly(['products', 'fechaActualizacion'])
+        && data.products is list && data.fechaActualizacion == request.time;
+    }
+
+    match /usuarios/{uid} {
+      allow get: if isOwner(uid);
+      allow create: if isOwner(uid) && isValidProfile(request.resource.data)
+        && request.resource.data.fechaRegistro == request.time;
+      // Registration may finish after another tab has recovered the profile.
+      allow update: if isOwner(uid) && isValidProfile(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre', 'areaDeTrabajo']);
+
+      match /reportes/{reportId} {
+        allow get, list, delete: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidNewReport(request.resource.data, uid);
+        allow update: if isOwner(uid) && isValidAnalysisUpdate(request.resource.data);
+      }
+
+      match /presupuestoPersonal/principal {
+        allow get: if isOwner(uid);
+        allow create, update: if isOwner(uid) && isValidBudget(request.resource.data);
+      }
+
+      match /inventario/principal {
+        allow get: if isOwner(uid);
+        allow create, update: if isOwner(uid) && isValidInventory(request.resource.data);
+      }
+    }
+  }
+}
+

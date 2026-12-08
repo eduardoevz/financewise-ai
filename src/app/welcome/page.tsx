@@ -1,11 +1,11 @@
-﻿'use client';
+'use client';
 
 import { useAuth } from '@/hooks/use-auth';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { LoadingSpinner } from '@/components/loading-spinner';
-import type { UserRole, UserProfile } from '@/types';
+import type { UserRole } from '@/types';
 import { TriangleAlert } from 'lucide-react';
 
 const privilegedRoles: UserRole[] = ['contabilidad', 'gerencia'];
@@ -14,36 +14,23 @@ export default function WelcomePage() {
   const { user, loading, logout } = useAuth();
   const router = useRouter();
 
-  const currentProfile: UserProfile = user?.profile || {
-    uid: user?.uid || '',
-    nombre: user?.displayName || (user?.email ? user.email.split('@')[0] : 'Usuario'),
-    correo: user?.email || '',
-    areaDeTrabajo: 'ventas' as UserRole,
-    fechaRegistro: Date.now(),
-  };
-
   useEffect(() => {
     if (!loading) {
       if (!user) {
         router.replace('/login');
-        const timer = setTimeout(() => {
-          if (!user) window.location.replace('/login');
-        }, 1500);
-        return () => clearTimeout(timer);
       } else if (
-        currentProfile &&
-        privilegedRoles.includes(currentProfile.areaDeTrabajo)
+        user.profile &&
+        privilegedRoles.includes(user.profile.areaDeTrabajo)
       ) {
         router.replace('/dashboard');
       }
     }
-  }, [user, loading, router, currentProfile]);
+  }, [user, loading, router]);
 
-  if (loading || !user) {
+  if (loading || !user || !user.profile) {
     return (
-      <div className="flex flex-col gap-4 h-screen items-center justify-center bg-background">
+      <div className="flex h-screen items-center justify-center bg-background">
         <LoadingSpinner className="h-12 w-12 text-primary" />
-        <p className="text-sm text-muted-foreground animate-pulse">Cargando...</p>
       </div>
     );
   }
@@ -55,11 +42,11 @@ export default function WelcomePage() {
             <TriangleAlert className="w-16 h-16 text-primary" />
         </div>
         <h1 className="text-3xl font-bold text-foreground">
-          Bienvenido, {currentProfile.nombre}
+          Bienvenido, {user.profile.nombre}
         </h1>
         <p className="mt-2 text-lg text-muted-foreground">
           Tu rol de{' '}
-          <span className="font-semibold text-primary capitalize">{currentProfile.areaDeTrabajo}</span>{' '}
+          <span className="font-semibold text-primary capitalize">{user.profile.areaDeTrabajo}</span>{' '}
           no tiene acceso al panel de análisis.
         </p>
         <p className="mt-4 text-sm text-muted-foreground">

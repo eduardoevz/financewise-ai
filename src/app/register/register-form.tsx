@@ -20,17 +20,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useToast } from '@/hooks/use-toast';
-import { createUserWithEmailAndPassword } from 'firebase/auth';
-import { auth } from '@/lib/firebase/config';
-import { createUserProfile } from '@/lib/firebase/firestore';
 import { useRouter } from 'next/navigation';
 import { userRoles, UserRole } from '@/types';
 import { LoadingSpinner } from '@/components/loading-spinner';
+import { useAuth } from '@/hooks/use-auth';
 
 const formSchema = z.object({
-  nombre: z.string().min(2, { message: 'El nombre debe tener al menos 2 caracteres.' }),
+  nombre: z.string().trim()
+    .min(2, { message: 'El nombre debe tener al menos 2 caracteres.' })
+    .max(256, { message: 'El nombre debe tener como máximo 256 caracteres.' }),
   email: z.string().email({ message: 'Por favor, introduce un correo válido.' }),
   password: z.string().min(6, { message: 'La contraseña debe tener al menos 6 caracteres.' }),
   areaDeTrabajo: z.enum(userRoles, {
@@ -42,6 +42,13 @@ export function RegisterForm() {
   const [loading, setLoading] = useState(false);
   const { toast } = useToast();
   const router = useRouter();
+  const { user, loading: authLoading, register } = useAuth();
+
+  useEffect(() => {
+    if (user && !authLoading && !loading) {
+      router.replace('/dashboard');
+    }
+  }, [user, authLoading, loading, router]);
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -55,13 +62,9 @@ export function RegisterForm() {
   async function onSubmit(values: z.infer<typeof formSchema>) {
     setLoading(true);
     try {
-      const userCredential = await createUserWithEmailAndPassword(
-        auth,
+      await register(
         values.email,
-        values.password
-      );
-      await createUserProfile(
-        userCredential.user,
+        values.password,
         values.nombre,
         values.areaDeTrabajo
       );

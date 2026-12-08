@@ -1,6 +1,6 @@
 'use client';
 
-import { doc, setDoc, getDoc, serverTimestamp, Timestamp, collection, addDoc, updateDoc, getDocs, query, orderBy, deleteDoc, writeBatch } from 'firebase/firestore';
+import { doc, setDoc, getDoc, serverTimestamp, Timestamp, collection, addDoc, updateDoc, getDocs, query, orderBy, deleteDoc, writeBatch, runTransaction } from 'firebase/firestore';
 import { db } from './config';
 import type { UserProfile, UserRole } from '@/types';
 import type { User } from 'firebase/auth';
@@ -271,33 +271,47 @@ export async function deleteAllReportsForUser(userId: string): Promise<void> {
 export async function createUserProfile(
   user: User,
   nombre: string,
-  areaDeTrabajo: UserRole
+  areaDeTrabajo: UserRole,
+  onlyIfMissing = false,
 ): Promise<void> {
+  if (!user.email) throw new Error('La cuenta no tiene un correo electrónico.');
+  const correo = user.email;
   const userRef = doc(db, 'usuarios', user.uid);
-  await setDoc(userRef, {
-    nombre,
-    correo: user.email!,
-    areaDeTrabajo,
-    fechaRegistro: serverTimestamp(),
+  await runTransaction(db, async (transaction) => {
+    const profile = await transaction.get(userRef);
+    if (!profile.exists()) {
+      transaction.set(userRef, { nombre, correo, areaDeTrabajo, fechaRegistro: serverTimestamp() });
+    } else if (!onlyIfMissing) {
+      transaction.update(userRef, { nombre, areaDeTrabajo });
+    }
   });
 }
 
 export async function getUserProfile(uid: string): Promise<UserProfile | null> {
   const userRef = doc(db, 'usuarios', uid);
   const userSnap = await getDoc(userRef);
+  if (!userSnap.exists()) return null;
 
-  if (userSnap.exists()) {
-    const data = userSnap.data();
-    const fechaRegistro = data.fechaRegistro as Timestamp;
-    return {
-      uid,
-      nombre: data.nombre,
-      correo: data.correo,
-      areaDeTrabajo: data.areaDeTrabajo,
-      fechaRegistro: fechaRegistro.toMillis(),
-    } as UserProfile;
+  const data = userSnap.data();
+  const rawDate = data.fechaRegistro;
+  let timestamp = Date.now();
+  if (rawDate && typeof rawDate.toMillis === 'function') {
+    timestamp = rawDate.toMillis();
+  } else if (rawDate && typeof rawDate.toDate === 'function') {
+    timestamp = rawDate.toDate().getTime();
+  } else if (typeof rawDate === 'number') {
+    timestamp = rawDate;
+  } else if (typeof rawDate === 'string') {
+    timestamp = new Date(rawDate).getTime() || Date.now();
   }
-  return null;
+
+  return {
+    uid,
+    nombre: data.nombre || 'Usuario',
+    correo: data.correo || '',
+    areaDeTrabajo: data.areaDeTrabajo || 'contabilidad',
+    fechaRegistro: timestamp,
+  };
 }
 
 export async function savePersonalBudget(userId: string, data: { ingresoNeto: number; items: any[] }): Promise<void> {
