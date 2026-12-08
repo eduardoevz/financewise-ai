@@ -1,111 +1,93 @@
-# 📊 Finanzas1 Project - Sistema Integral de Análisis Financiero
+<div align="center">
 
-Plataforma web profesional para análisis financiero automatizado, cálculo de ratios, análisis vertical/horizontal, apalancamiento, punto de equilibrio y generación de informes ejecutivos con Inteligencia Artificial (Gemini).
+# FinanceWise AI
 
----
+**Convierte tus estados financieros en decisiones que puedes explicar.**
 
-## 🚀 Cómo Replicar y Ejecutar en Cualquier Computadora
+Importa un Excel, compara dos períodos y explora qué cambió en la liquidez, la rentabilidad y el flujo de efectivo. Todo en un panel en español.
 
-### 📋 Requisitos Previos
-1. **Node.js** (Versión 18.x, 20.x o superior):
-   - Descárgalo gratis desde [https://nodejs.org/](https://nodejs.org/) (se recomienda la versión **LTS**).
-2. *(Opcional)* **Git** para clonar el repositorio.
+[**↓ Descargar ZIP**](https://github.com/eduardoevz/financewise-ai/archive/refs/heads/main.zip) · [Instalación local](#instalación-local) · [Excel de ejemplo](./Ejemplo_Analisis_Financiero.xlsx)
 
----
+`12 módulos de análisis` · `Excel, CSV y foto` · `Informes exportables`
 
-### 💻 Método 1: Ejecución Rápida en Windows (1 Clic)
-Si descargaste o copiaste la carpeta del proyecto a una PC con Windows:
-1. Simplemente haz **doble clic en `iniciar_proyecto.bat`**.
-2. El script automáticamente:
-   - Verificará que Node.js esté instalado.
-   - Creará el archivo `.env.local` si no existe.
-   - Instalará todas las dependencias necesarias (`npm install`).
-   - Abrirá la aplicación en tu navegador web en `http://localhost:3000`.
+</div>
 
----
+![Cascada DuPont de FinanceWise AI con el aporte del margen, la rotación de activos y el apalancamiento a la variación del ROE](docs/assets/analisis-financiero.png)
 
-### 🍏 Método 2: Ejecución en macOS / Linux
-En la terminal dentro de la carpeta del proyecto:
+*Captura de la aplicación con los datos ficticios de Comercial Mirador, incluidos en el Excel de ejemplo.*
+
+## Del archivo al informe
+
+1. **Carga tus estados.** Usa un archivo `.xlsx`, `.xls` o `.csv`, ingresa las cifras manualmente o usa la extracción por foto con Gemini.
+2. **Revisa el cuadre.** Confirma las cuentas detectadas, sus importes y los dos períodos antes de guardar. Puedes corregir la clasificación en pantalla.
+3. **Explica los cambios.** Compara indicadores, revisa el diagnóstico y exporta el informe para compartirlo.
+
+![Vista de importación de FinanceWise AI con el balance y el estado de resultados del Excel de ejemplo](docs/assets/importacion-excel.png)
+
+## Qué puedes analizar
+
+- **Situación financiera.** Razones de liquidez, actividad, deuda y rentabilidad, análisis vertical y horizontal, DuPont y apalancamiento.
+- **Operación y caja.** Punto de equilibrio, origen y aplicación de fondos y flujo de efectivo por método directo e indirecto.
+- **Planeación.** Presupuestos, estados proforma y fondos externos requeridos.
+- **Seguimiento.** Inventario con kárdex, presupuesto personal, historial de reportes y exportación a Excel, Word y PDF.
+
+![Panel inicial de FinanceWise AI con las opciones para importar un Excel, capturar datos manualmente y escanear una foto](docs/assets/panel-financewise.png)
+
+## Instalación local
+
+Necesitas **Node.js 22 o 24** y npm. Para clonar e iniciar la aplicación, ejecuta estos comandos en la terminal.
+
 ```bash
-chmod +x iniciar_proyecto.sh
-./iniciar_proyecto.sh
+git clone https://github.com/eduardoevz/financewise-ai.git
+cd financewise-ai
+npm ci
+npm run dev
 ```
 
----
+Si descargaste el ZIP, empieza en `npm ci` desde la carpeta que descomprimiste. Abre [localhost:3000](http://localhost:3000) y prueba el [Excel de ejemplo](./Ejemplo_Analisis_Financiero.xlsx). Trae un balance general y un estado de resultados para comparar **2025 y 2024** en córdobas.
 
-### 🛠️ Método 3: Comandos Manuales Estándar (Cualquier Sistema)
-Si prefieres usar la consola o terminal:
+<details>
+<summary><strong>Configurar Firebase y Gemini</strong></summary>
 
-1. **Instalar dependencias:**
-   ```bash
-   npm install
-   ```
+Para guardar datos en tu propio proyecto, habilita **Authentication con correo y contraseña** y **Cloud Firestore**. Crea un archivo `.env.local` en la raíz con estos campos y completa la configuración de tu app web de Firebase.
 
-2. **Configurar variables de entorno (Opcional):**
-   ```bash
-   cp .env.example .env.local
-   ```
-   *(Edita `.env.local` y coloca tu `GEMINI_API_KEY` para activar el motor de IA)*.
-
-3. **Iniciar en Modo Desarrollo:**
-   ```bash
-   npm run dev
-   ```
-   Abre [http://localhost:3000](http://localhost:3000) en tu navegador.
-
-4. **Compilar y Ejecutar en Modo Producción:**
-   ```bash
-   npm run build
-   npm start
-   ```
-
----
-
-### 🐳 Método 4: Usando Docker (Opcional)
-Si tienes Docker instalado:
-```bash
-docker compose up -d --build
+```dotenv
+NEXT_PUBLIC_FIREBASE_API_KEY=
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=
+NEXT_PUBLIC_FIREBASE_PROJECT_ID=
+NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=
+NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=
+NEXT_PUBLIC_FIREBASE_APP_ID=
+GEMINI_API_KEY=
 ```
-La aplicación estará disponible de inmediato en `http://localhost:3000`.
+
+Configura `GEMINI_API_KEY` para generar diagnósticos y extraer cifras desde fotos. Puedes obtenerla en [Google AI Studio](https://aistudio.google.com/app/apikey).
+
+Publica las reglas en **tu propio proyecto** con su ID explícito.
+
+```bash
+npx firebase-tools deploy --only firestore:rules --project TU_PROYECTO
+```
+
+Las reglas incluidas limitan el acceso a los documentos a su cuenta propietaria. El navegador usa la configuración web de Firebase. Mantén la clave de Gemini y cualquier archivo del SDK de administración fuera de Git.
+
+</details>
+
+<details>
+<summary><strong>Pruebas y compilación</strong></summary>
+
+```bash
+npm run test:unit
+npm run typecheck
+npm run build
+```
+
+Con el servidor en el puerto 3000, usa `npm test` para ejecutar la suite completa.
+
+</details>
 
 ---
 
-## 📁 Estructura del Proyecto
+**Tecnología** · Next.js · TypeScript · Firebase · Genkit · Gemini
 
-- `src/app/` - Enrutamiento y páginas de la aplicación (Next.js App Router):
-  - `(auth)/`, `login/`, `register/`, `welcome/` - Autenticación y gestión de perfiles de usuario.
-  - `dashboard/` - Panel de control y vistas principales:
-    - `upload/excel` - Importación inteligente de balances y estados de resultados desde Excel.
-    - `upload/manual` y `upload/photo` - Carga manual y extracción OCR.
-    - `reports` - Historial de reportes y exportación (.xlsx, .docx, .pdf).
-    - `analysis` - Dashboard interactivo con los 11 módulos de análisis financiero:
-      1. **Razones Financieras**: Liquidez, Actividad, Deuda y Rentabilidad.
-      2. **Análisis Vertical & Horizontal**: Estructuras relativas y variaciones interanuales.
-      3. **Punto de Equilibrio**: Umbral operativo en valor monetario ($) y unidades físicas (u).
-      4. **Sistema DuPont**: Desglose de los 3 factores del ROE con gráfico de cascada.
-      5. **Apalancamiento**: Grados de Apalancamiento GAO, GAF y GAT con análisis de sensibilidad.
-      6. **Origen y Aplicación (EAF)**: Fuentes y usos de fondos entre períodos con reglas contables.
-      7. **Flujo de Efectivo (EFE)**: Métodos Directo e Indirecto con conciliación de saldos.
-      8. **Planeación y Presupuestos**: Presupuesto maestro trimestral (T1-T4) de ventas, compras y caja.
-      9. **Estados Proforma & FER**: Estados proyectados y cálculo de Fondos Externos Necesarios.
-      10. **Presupuesto Personal**: Control de finanzas personales bajo la regla 50/30/20.
-      11. **Control de Inventarios**: Kárdex, valoración y alertas de punto de reorden.
-- `src/ai/` - Motor de Inteligencia Artificial (Google Gemini + Genkit) para diagnósticos estratégicos y dictámenes automáticos.
-- `src/components/` - Componentes reutilizables de interfaz de usuario (shadcn/ui + Tailwind CSS).
-- `src/context/` & `src/hooks/` - Estado global de autenticación Firebase (`useAuth`) y notificaciones (`useToast`).
-- `src/lib/` - Motor de cálculos y utilidades del sistema:
-  - `finance-calculations.ts` - Fórmulas maestras de ratios, EFE dual, proforma, presupuestos, etc.
-  - `financial-standardizer.ts` - Normalización y mapeo canónico de cuentas contables.
-  - `financial-audit.ts` - Auditoría automática de cuadratura patrimonial.
-  - `financial-export-utils.ts` - Generador de libros Excel, informes Word y reportes PDF.
-  - `firebase/` - Integración con Firebase Authentication y Cloud Firestore.
-
----
-
-## ❓ Preguntas Frecuentes y Solución de Problemas
-
-#### ¿Por qué `npx build` o `npm run build` fallaba en otras computadoras?
-Anteriormente, el script de compilación requería variables de entorno con sintaxis Unix (`NODE_ENV=production`), lo cual generaba errores en terminales Windows nativas. Ahora el comando está universalmente estandarizado como `next build` y es compatible con Windows, Mac y Linux sin configuración adicional.
-
-#### ¿Necesito una clave de API para usar el sistema?
-El sistema financiero (fórmulas, razones, estados de resultados, balances, apalancamiento, punto de equilibrio y exportaciones a Excel/Word/PDF) funciona **100% sin necesidad de claves**. Para activar el redactor de dictámenes con Inteligencia Artificial, solo añade una clave gratuita de [Google AI Studio](https://aistudio.google.com/app/apikey) en el archivo `.env.local`.
+**Equipo** · [Eduardo Velásquez](https://github.com/eduardoevz) · [Francisco Pilarte](https://github.com/franciscopilarte)
