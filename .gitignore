@@ -48,3 +48,9 @@ firestore-debug.log
 cloudflared.exe
 # Local Netlify folder
 .netlify
+
+.next-review/
+playwright-report/
+test-results/
+firestore-debug.log
+.next-verify/

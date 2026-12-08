@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { useState, useCallback, useMemo } from 'react';
 import { useForm, FormProvider, useFieldArray, Controller, useFormContext } from 'react-hook-form';
@@ -42,37 +42,23 @@ import { LoadingSpinner } from '@/components/loading-spinner';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useToast } from '@/hooks/use-toast';
-import { slugify } from '@/lib/finance-accounts';
 import { parseWorkbookStatements } from '@/lib/excel-statement-parser';
-import { sanitizeFinancialNumber } from '@/lib/financial-sanitizer';
 import { standardizeFinancialStatements } from '@/lib/financial-standardizer';
 import { auditFinancialModel, type FinancialAuditReport } from '@/lib/financial-audit';
 import { useAuth } from '@/hooks/use-auth';
+import { ReportMetadataFields } from '@/components/report-metadata-fields';
+import { emptyReportMetadata, reportMetadataSchema } from '@/lib/report-metadata';
+import { financialAmount, toFinancialPeriods } from '@/lib/financial-input';
 import { saveFinancialData } from '@/lib/firebase/firestore';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 
-const parseFinancialNumber = sanitizeFinancialNumber;
 
 const accountSchema = z.object({
-  name: z.string().min(1, 'El nombre es requerido.'),
-  periodoActual: z.preprocess(
-    (val) => {
-      if (val === null || val === undefined || String(val).trim() === '') return 0;
-      if (typeof val === 'number') return isNaN(val) ? 0 : val;
-      return parseFinancialNumber(val);
-    },
-    z.number({ invalid_type_error: 'Debe ser un número' }).optional().default(0)
-  ),
-  periodoAnterior: z.preprocess(
-    (val) => {
-      if (val === null || val === undefined || String(val).trim() === '') return 0;
-      if (typeof val === 'number') return isNaN(val) ? 0 : val;
-      return parseFinancialNumber(val);
-    },
-    z.number({ invalid_type_error: 'Debe ser un número' }).optional().default(0)
-  ),
+  name: z.string().trim().min(1, 'El nombre es requerido.'),
+  periodoActual: financialAmount,
+  periodoAnterior: financialAmount,
 });
 
 const formSchema = z.object({
@@ -107,7 +93,7 @@ const DataTable = ({
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => append({ name: '', periodoActual: 0, periodoAnterior: 0 })}
+          onClick={() => append({ name: '', periodoActual: '', periodoAnterior: '' })}
         >
           <Plus className="h-4 w-4 mr-1" />
           Agregar Cuenta
@@ -131,8 +117,8 @@ const DataTable = ({
                   <Controller
                     name={`${name}.${index}.name`}
                     control={control}
-                    render={({ field }) => (
-                      <Input {...field} placeholder="Nombre de la cuenta" className="font-medium" />
+                    render={({ field, fieldState }) => (
+                      <Input {...field} aria-invalid={fieldState.invalid} placeholder="Nombre de la cuenta" className="font-medium" />
                     )}
                   />
                 </TableCell>
@@ -140,15 +126,15 @@ const DataTable = ({
                   <Controller
                     name={`${name}.${index}.periodoActual`}
                     control={control}
-                    render={({ field }) => (
+                    render={({ field, fieldState }) => (
                       <Input
                         {...field}
-                        type="number"
-                        step="any"
+                        inputMode="decimal"
                         placeholder="0.00"
                         className="text-right"
-                        onChange={(e) => field.onChange(e.target.value === '' ? '' : Number(e.target.value))}
+                        onChange={(e) => field.onChange(e.target.value)}
                         value={field.value ?? ''}
+                        aria-invalid={fieldState.invalid}
                       />
                     )}
                   />
@@ -157,15 +143,15 @@ const DataTable = ({
                   <Controller
                     name={`${name}.${index}.periodoAnterior`}
                     control={control}
-                    render={({ field }) => (
+                    render={({ field, fieldState }) => (
                       <Input
                         {...field}
-                        type="number"
-                        step="any"
+                        inputMode="decimal"
                         placeholder="0.00"
                         className="text-right"
-                        onChange={(e) => field.onChange(e.target.value === '' ? '' : Number(e.target.value))}
+                        onChange={(e) => field.onChange(e.target.value)}
                         value={field.value ?? ''}
+                        aria-invalid={fieldState.invalid}
                       />
                     )}
                   />
@@ -214,6 +200,7 @@ const DataTable = ({
 
 
 export default function ExcelUploadPage() {
+  const [reportMetadata, setReportMetadata] = useState(emptyReportMetadata);
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [parsing, setParsing] = useState(false);
@@ -260,32 +247,10 @@ export default function ExcelUploadPage() {
       return { standardizedModel: null, auditReport: null };
     }
 
-    const bsActual: Record<string, number> = {};
-    const bsAnterior: Record<string, number> = {};
-    const isActual: Record<string, number> = {};
-    const isAnterior: Record<string, number> = {};
-
-    (watchedBalance || []).forEach((item) => {
-      if (!item.name || !item.name.trim()) return;
-      const slug = slugify(item.name);
-      if (!slug) return;
-      bsActual[slug] = (bsActual[slug] || 0) + parseFinancialNumber(item.periodoActual);
-      bsAnterior[slug] = (bsAnterior[slug] || 0) + parseFinancialNumber(item.periodoAnterior);
-    });
-
-    (watchedIncome || []).forEach((item) => {
-      if (!item.name || !item.name.trim()) return;
-      const slug = slugify(item.name);
-      if (!slug) return;
-      isActual[slug] = (isActual[slug] || 0) + parseFinancialNumber(item.periodoActual);
-      isAnterior[slug] = (isAnterior[slug] || 0) + parseFinancialNumber(item.periodoAnterior);
-    });
-
     const model = standardizeFinancialStatements({
-      balanceSheet: { periodoActual: bsActual, periodoAnterior: bsAnterior },
-      incomeStatement: { periodoActual: isActual, periodoAnterior: isAnterior }
+      balanceSheet: toFinancialPeriods(watchedBalance ?? []),
+      incomeStatement: toFinancialPeriods(watchedIncome ?? []),
     });
-
     const audit = auditFinancialModel(model);
 
     return { standardizedModel: model, auditReport: audit };
@@ -388,43 +353,10 @@ export default function ExcelUploadPage() {
     event.preventDefault();
   };
 
-  const getFinancialData = (data: FormData) => {
-    const bsActual: Record<string, number> = {};
-    const bsAnterior: Record<string, number> = {};
-    const isActual: Record<string, number> = {};
-    const isAnterior: Record<string, number> = {};
-
-    // Cada cuenta se guarda en la tabla donde aparece en pantalla (Balance o Resultados).
-    // NO se vuelve a reclasificar por nombre: la ubicacion ya viene de la hoja/seccion del
-    // Excel y el usuario puede corregirla con el boton "Mover". Reclasificar aqui hacia que
-    // cuentas de balance (ej. "Inventario", "Pasivos por arrendamientos") se perdieran.
-    data.balanceSheet.forEach((item) => {
-      if (!item.name || !item.name.trim()) return;
-      const slug = slugify(item.name);
-      if (!slug) return;
-      bsActual[slug] = (bsActual[slug] || 0) + parseFinancialNumber(item.periodoActual);
-      bsAnterior[slug] = (bsAnterior[slug] || 0) + parseFinancialNumber(item.periodoAnterior);
-    });
-
-    data.incomeStatement.forEach((item) => {
-      if (!item.name || !item.name.trim()) return;
-      const slug = slugify(item.name);
-      if (!slug) return;
-      isActual[slug] = (isActual[slug] || 0) + parseFinancialNumber(item.periodoActual);
-      isAnterior[slug] = (isAnterior[slug] || 0) + parseFinancialNumber(item.periodoAnterior);
-    });
-
-    return {
-      balanceSheet: {
-        periodoActual: bsActual,
-        periodoAnterior: bsAnterior,
-      },
-      incomeStatement: {
-        periodoActual: isActual,
-        periodoAnterior: isAnterior,
-      },
-    };
-  };
+  const getFinancialData = (data: FormData) => ({
+    balanceSheet: toFinancialPeriods(data.balanceSheet),
+    incomeStatement: toFinancialPeriods(data.incomeStatement),
+  });
 
   const onSubmit = async (data: FormData) => {
     if (!user) {
@@ -452,8 +384,8 @@ export default function ExcelUploadPage() {
         return;
       }
 
-      const reportId = await saveFinancialData(user.uid, financialData);
-      toast({ title: 'Datos guardados', description: 'Iniciando análisis financiero con IA.' });
+      const reportId = await saveFinancialData(user.uid, financialData, reportMetadataSchema.parse(reportMetadata));
+      toast({ title: 'Datos guardados', description: 'Calculando los indicadores financieros.' });
       router.push(`/dashboard/analysis?reportId=${reportId}`);
     } catch (e) {
       console.error('Error saving data: ', e);
@@ -493,7 +425,12 @@ export default function ExcelUploadPage() {
             </div>
 
             <Card>
-              <form onSubmit={handleSubmit(onSubmit)}>
+              <form onSubmit={handleSubmit(onSubmit, () => toast({
+                variant: 'destructive',
+                title: 'Revisa las cuentas',
+                description: 'Corrige los nombres o importes señalados antes de guardar.',
+              }))}>
+                <ReportMetadataFields value={reportMetadata} onChange={setReportMetadata} />
                 <CardHeader>
                   <CardTitle>Paso 1: Sube tu archivo</CardTitle>
                   <CardDescription>

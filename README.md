@@ -22,7 +22,7 @@ Descarga el Excel de ejemplo desde el enlace de arriba. Inicia sesión y, en el 
 
 ### 2. Valida el balance
 
-Comprueba que aparezca **Balance Cuadrado** y pulsa **Guardar y Analizar**. En el Excel, 2025 es el período actual y 2024 el anterior.
+Comprueba que aparezca **Balance Cuadrado**. En **Datos del informe**, puedes indicar Comercial Mirador, moneda NIO, período actual 2025 y período anterior 2024. Pulsa **Guardar y Analizar**.
 
 ![Validación del balance general con el estado Balance Cuadrado y los importes de ambos períodos](docs/assets/importacion-excel.png)
 
@@ -34,7 +34,7 @@ En el reporte, abre **4. Sistema DuPont** y busca el gráfico de cascada del ROE
 
 El resultado esperado es un aumento del ROE del **30,00 % en 2024 al 30,11 % en 2025**. La mejora del margen neto compensó los efectos negativos de la rotación de activos y del apalancamiento.
 
-[**Ver el informe de ejemplo en PDF**](docs/assets/informe-comercial-mirador.pdf). Los importes que la plantilla marca con `$` están en córdobas (NIO).
+[**Ver el informe de ejemplo en PDF**](docs/assets/informe-comercial-mirador.pdf). Los importes están en córdobas (NIO).
 
 Para generar tu copia, selecciona **Exportar Reporte → Imprimir / PDF (.pdf)** y luego **Guardar como PDF** en el diálogo de impresión.
 
@@ -53,6 +53,24 @@ Para generar tu copia, selecciona **Exportar Reporte → Imprimir / PDF (.pdf)**
 - **Seguimiento.** Inventario con kárdex, presupuesto personal e historial de reportes.
 
 </details>
+
+## Prueba local con emuladores
+
+Con Node.js 24 y Java 21, ejecuta:
+
+```bash
+npm ci
+npm run review:local
+```
+
+Abre [la aplicación local](http://127.0.0.1:3100) y elige **Probar demo** o crea una cuenta ficticia con el área **Contabilidad**. En la cuenta puedes importar el Excel, exportar el informe y probar el diagnóstico. La primera solicitud de diagnóstico falla deliberadamente para que puedas comprobar **Reintentar diagnóstico**. Los datos de esta sesión viven en los emuladores locales.
+
+Para automatizar el recorrido:
+
+```bash
+npx playwright install chromium
+npm run test:e2e
+```
 
 ## Instalación local
 
@@ -106,12 +124,12 @@ Abre [localhost:3000](http://localhost:3000), inicia sesión o crea una cuenta e
 
 ### 4. Habilita Gemini si quieres usar IA
 
-Gemini permite generar diagnósticos con IA y extraer cifras de fotos. Cuando Gemini no está disponible, el reporte financiero usa un diagnóstico basado en los cálculos de la aplicación.
+Gemini permite solicitar diagnósticos con IA y extraer cifras de fotos. Los cálculos y las exportaciones están disponibles antes de solicitar un diagnóstico.
 
 <details>
 <summary><strong>Configurar Gemini</strong></summary>
 
-Para generar diagnósticos y extraer cifras desde fotos, obtén una clave en [Google AI Studio](https://aistudio.google.com/app/apikey) y agrégala al archivo `.env.local`.
+Las rutas de IA verifican la sesión con Firebase Admin. Configura credenciales de aplicación de Google del mismo proyecto en el servidor, por ejemplo mediante `GOOGLE_APPLICATION_CREDENTIALS` en local. Para habilitar Gemini, obtén una clave en [Google AI Studio](https://aistudio.google.com/app/apikey) y agrégala al archivo `.env.local`.
 
 ```dotenv
 GEMINI_API_KEY=
@@ -130,7 +148,14 @@ npm run typecheck
 npm run build
 ```
 
-Con el servidor en el puerto 3000, usa `npm test` para ejecutar la suite completa.
+`npm test` ejecuta las pruebas de cálculo, importación y persistencia. `npm run test:e2e` inicia los emuladores y comprueba el recorrido en Chromium.
+
+</details>
+
+<details>
+<summary><strong>Auditoría de dependencias</strong></summary>
+
+Ejecuta `npm audit --omit=dev` para revisar el árbol de producción. La rama actualiza Next.js y SheetJS y aplica las correcciones compatibles del lockfile. Los avisos restantes incluyen dependencias de Firestore usadas para persistencia, dependencias de Genkit y OpenTelemetry usadas por la IA, PostCSS incluido en Next.js y Zod usado para validar datos. Las actualizaciones mayores de Firebase, Next.js y Zod requieren su propia revisión de compatibilidad.
 
 </details>
 

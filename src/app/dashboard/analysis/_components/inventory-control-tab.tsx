@@ -1063,7 +1063,7 @@ export function InventoryControlTab({ formatNumber, userId }: InventoryControlTa
             <AlertDialogDescription className="text-xs text-muted-foreground space-y-2 pt-2">
               <p>
                 ¿Estás seguro de que deseas eliminar del inventario el producto{' '}
-                <strong className="text-foreground lowercase">"{productToDelete?.nombre ? productToDelete.nombre.toLowerCase() : ''}"</strong> (SKU: {productToDelete?.sku})?
+                <strong className="text-foreground lowercase">&quot;{productToDelete?.nombre ? productToDelete.nombre.toLowerCase() : ''}&quot;</strong> (SKU: {productToDelete?.sku})?
               </p>
               <div className="p-3 rounded-xl bg-muted/50 border border-border/60 text-xs">
                 <div className="flex justify-between py-0.5">

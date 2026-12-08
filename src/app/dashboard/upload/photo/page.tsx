@@ -28,22 +28,19 @@ import { LoadingSpinner } from '@/components/loading-spinner';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useToast } from '@/hooks/use-toast';
-import { slugify } from '@/lib/finance-accounts';
 import { useAuth } from '@/hooks/use-auth';
+import { ReportMetadataFields } from '@/components/report-metadata-fields';
+import { emptyReportMetadata, reportMetadataSchema } from '@/lib/report-metadata';
+import { financialAmount, toFinancialPeriods } from '@/lib/financial-input';
 import { saveFinancialData } from '@/lib/firebase/firestore';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { extractFinancialDataFromImage, type ExtractFromImageOutput } from '@/ai/flows/extract-from-image-flow';
+import type { ExtractFromImageOutput } from '@/ai/flows/extract-from-image-flow';
+import { requestPhotoExtraction } from '@/ai/requests';
 
 const accountSchema = z.object({
-  name: z.string().min(1, 'El nombre es requerido.'),
-  periodoActual: z.preprocess(
-    (val) => (String(val).trim() === '' ? undefined : Number(String(val).replace(/,/g, ''))),
-    z.number({ invalid_type_error: 'Debe ser un número' }).optional().default(0)
-  ),
-  periodoAnterior: z.preprocess(
-    (val) => (String(val).trim() === '' ? undefined : Number(String(val).replace(/,/g, ''))),
-    z.number({ invalid_type_error: 'Debe ser un número' }).optional().default(0)
-  ),
+  name: z.string().trim().min(1, 'El nombre es requerido.'),
+  periodoActual: financialAmount,
+  periodoAnterior: financialAmount,
 });
 
 
@@ -83,15 +80,15 @@ const DataTable = ({ name, title }: { name: 'balanceSheet' | 'incomeStatement', 
                         <Controller
                             name={`${name}.${index}.periodoActual`}
                             control={control}
-                            render={({ field }) => (
+                            render={({ field, fieldState }) => (
                                 <Input
                                     {...field}
-                                    type="number"
-                                    step="0.01"
+                                    inputMode="decimal"
                                     placeholder="0.00"
                                     className="text-right"
-                                    onChange={(e) => field.onChange(e.target.value === '' ? '' : e.target.valueAsNumber)}
+                                    onChange={(e) => field.onChange(e.target.value)}
                                     value={field.value ?? ''}
+                                    aria-invalid={fieldState.invalid}
                                 />
                             )}
                         />
@@ -100,15 +97,15 @@ const DataTable = ({ name, title }: { name: 'balanceSheet' | 'incomeStatement', 
                         <Controller
                             name={`${name}.${index}.periodoAnterior`}
                             control={control}
-                            render={({ field }) => (
+                            render={({ field, fieldState }) => (
                                 <Input
                                     {...field}
-                                    type="number"
-                                    step="0.01"
+                                    inputMode="decimal"
                                     placeholder="0.00"
                                     className="text-right"
-                                    onChange={(e) => field.onChange(e.target.value === '' ? '' : e.target.valueAsNumber)}
+                                    onChange={(e) => field.onChange(e.target.value)}
                                     value={field.value ?? ''}
+                                    aria-invalid={fieldState.invalid}
                                 />
                             )}
                         />
@@ -135,6 +132,7 @@ const DataTable = ({ name, title }: { name: 'balanceSheet' | 'incomeStatement', 
 
 
 export default function PhotoUploadPage() {
+  const [reportMetadata, setReportMetadata] = useState(emptyReportMetadata);
   const [image, setImage] = useState<string | null>(null);
   const [hasCameraPermission, setHasCameraPermission] = useState<boolean | null>(null);
   const [isExtracting, setIsExtracting] = useState(false);
@@ -220,6 +218,10 @@ export default function PhotoUploadPage() {
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (file) {
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 3 * 1024 * 1024) {
+        toast({ variant: 'destructive', title: 'Usa una imagen JPEG, PNG o WebP de hasta 3 MiB.' });
+        return;
+      }
       const reader = new FileReader();
       reader.onloadend = () => {
         setImage(reader.result as string);
@@ -230,10 +232,10 @@ export default function PhotoUploadPage() {
   };
   
   const handleExtract = async () => {
-    if (!image) return;
+    if (!image || !user || isExtracting) return;
     setIsExtracting(true);
     try {
-      const result = await extractFinancialDataFromImage({ photoDataUri: image });
+      const result = await requestPhotoExtraction(await user.getIdToken(), image);
       setExtractedData(result);
       toast({ title: 'Datos Extraídos', description: 'Revisa y ajusta los datos a continuación.' });
     } catch (error: any) {
@@ -244,27 +246,10 @@ export default function PhotoUploadPage() {
     }
   };
 
-  const getFinancialDataFromForm = (data: FormData) => {
-    const flattenAccounts = (accounts: { name: string; periodoActual: number, periodoAnterior: number }[]) => {
-      let periodos: { periodoActual: Record<string, number>, periodoAnterior: Record<string, number> } = {
-          periodoActual: {},
-          periodoAnterior: {}
-      };
-      accounts.forEach(item => {
-          if (item.name) {
-              const slug = slugify(item.name);
-              periodos.periodoActual[slug] = item.periodoActual || 0;
-              periodos.periodoAnterior[slug] = item.periodoAnterior || 0;
-          }
-      });
-      return periodos;
-    };
-
-    return {
-      balanceSheet: flattenAccounts(data.balanceSheet),
-      incomeStatement: flattenAccounts(data.incomeStatement),
-    };
-  };
+  const getFinancialDataFromForm = (data: FormData) => ({
+    balanceSheet: toFinancialPeriods(data.balanceSheet),
+    incomeStatement: toFinancialPeriods(data.incomeStatement),
+  });
 
   const onSubmit = async (data: FormData) => {
     if (!user) {
@@ -284,7 +269,7 @@ export default function PhotoUploadPage() {
         return;
       }
       
-      const reportId = await saveFinancialData(user.uid, financialData);
+      const reportId = await saveFinancialData(user.uid, financialData, reportMetadataSchema.parse(reportMetadata));
       toast({ title: "Datos guardados", description: "Iniciando análisis de IA." });
       router.push(`/dashboard/analysis?reportId=${reportId}`);
     } catch (e) {
@@ -313,13 +298,17 @@ export default function PhotoUploadPage() {
               <Camera className="w-10 h-10 text-primary" />
               <div>
                 <h1 className="text-3xl font-bold tracking-tight">Carga con Foto</h1>
-                <p className="text-muted-foreground">Captura o sube una imagen de tus estados financieros.</p>
+                <p className="text-muted-foreground">Captura o sube una imagen de tus estados financieros. Al extraer las cuentas, se envía la imagen a Gemini para su procesamiento.</p>
               </div>
             </div>
           </div>
           
           <FormProvider {...methods}>
-            <form onSubmit={handleSubmit(onSubmit)}>
+            <form onSubmit={handleSubmit(onSubmit, () => toast({
+              variant: 'destructive', title: 'Revisa las cuentas',
+              description: 'Corrige los importes señalados antes de guardar.',
+            }))}>
+                <ReportMetadataFields value={reportMetadata} onChange={setReportMetadata} />
               <Card>
                 <CardHeader>
                   <CardTitle>Paso 1: Captura o Sube una Imagen</CardTitle>
@@ -353,7 +342,7 @@ export default function PhotoUploadPage() {
                             <Button type="button" variant="secondary" onClick={() => fileInputRef.current?.click()}>
                                 <FileImage className="mr-2"/> Subir desde Archivo
                             </Button>
-                            <Input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleFileChange} />
+                            <Input type="file" ref={fileInputRef} className="hidden" accept="image/jpeg,image/png,image/webp" onChange={handleFileChange} />
                         </>
                        ) : (
                         <>

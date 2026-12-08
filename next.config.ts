@@ -16,12 +16,7 @@ const nextConfig: NextConfig = {
     'localhost:3000',
     '*.cloudworkstations.dev',
   ],
-  typescript: {
-    ignoreBuildErrors: true,
-  },
-  eslint: {
-    ignoreDuringBuilds: true,
-  },
+  distDir: process.env.FINANCEWISE_NEXT_DIST_DIR || '.next',
   images: {
     remotePatterns: [
       {

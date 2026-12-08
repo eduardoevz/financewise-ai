@@ -1,3 +1,4 @@
+import { compareDupont, describeDupont } from './dupont-variation';
 import * as XLSX from 'xlsx';
 import type {
   AnalysisRow,
@@ -13,6 +14,9 @@ import {
 
 export interface ExportDataPayload {
   companyName?: string;
+  currency?: string;
+  previousPeriod?: string;
+  currentPeriod?: string;
   reportDate?: string;
   ratios: any;
   verticalHorizontal: {
@@ -74,12 +78,31 @@ export const formatAccountName = (name: string) => {
 /**
  * Generates and triggers download of a structured 6-sheet connected Excel (.xlsx) workbook
  */
-export function exportToExcel(data: ExportDataPayload) {
+export function createFinancialWorkbook(data: ExportDataPayload) {
   const wb = XLSX.utils.book_new();
+  const previous = data.previousPeriod || 'Período Anterior';
+  const current = data.currentPeriod || 'Período Actual';
+  const currency = data.currency || 'Moneda no especificada';
+  const summary = XLSX.utils.aoa_to_sheet([
+    ['Empresa', data.companyName || 'Empresa Analizada'],
+    ['Moneda', currency],
+    ['Período anterior', previous],
+    ['Período actual', current],
+    ['DuPont', describeDupont(data.ratios)],
+  ]);
+  summary['!cols'] = [{ wch: 24 }, { wch: 90 }];
+  XLSX.utils.book_append_sheet(wb, summary, 'Resumen');
 
   // ==========================================
   // HOJA 1: RAZONES FINANCIERAS (Por categorías)
   // ==========================================
+  const unavailable = 'No disponible';
+  const profitability = (label: string, formula: string, key: string, alias: string, row: number) => {
+    const before = data.ratios?.[key]?.periodoAnterior ?? data.ratios?.[alias]?.periodoAnterior;
+    const after = data.ratios?.[key]?.periodoActual ?? data.ratios?.[alias]?.periodoActual;
+    return [label, formula, before ?? unavailable, after ?? unavailable,
+      before == null || after == null ? unavailable : { f: 'D' + row + '-C' + row, v: after - before }];
+  };
   const ratiosRows: any[] = [
     ['1. RAZONES FINANCIERAS (RATIOS)'],
     ['Empresa:', data.companyName || 'Empresa Analizada'],
@@ -102,7 +125,7 @@ export function exportToExcel(data: ExportDataPayload) {
       { f: 'D8-C8', v: (data.ratios?.prueba_acida?.periodoActual ?? 0) - (data.ratios?.prueba_acida?.periodoAnterior ?? 0) },
     ],
     [
-      'Capital de Trabajo Neto ($)',
+      'Capital de Trabajo Neto (' + currency + ')',
       'Activo Circulante - Pasivo Circulante',
       data.ratios?.capital_de_trabajo_neto?.periodoAnterior ?? data.ratios?.capital_trabajo_neto?.periodoAnterior ?? 0,
       data.ratios?.capital_de_trabajo_neto?.periodoActual ?? data.ratios?.capital_trabajo_neto?.periodoActual ?? 0,
@@ -187,27 +210,9 @@ export function exportToExcel(data: ExportDataPayload) {
       data.ratios?.margen_utilidad_operativa?.periodoActual ?? data.ratios?.margen_operativo?.periodoActual ?? 0,
       { f: 'D28-C28', v: (data.ratios?.margen_utilidad_operativa?.periodoActual ?? 0) - (data.ratios?.margen_utilidad_operativa?.periodoAnterior ?? 0) },
     ],
-    [
-      'Margen Neto (%)',
-      'Utilidad Neta / Ventas Netas',
-      data.ratios?.margen_utilidad_neta?.periodoAnterior ?? data.ratios?.margen_neto?.periodoAnterior ?? 0,
-      data.ratios?.margen_utilidad_neta?.periodoActual ?? data.ratios?.margen_neto?.periodoActual ?? 0,
-      { f: 'D29-C29', v: (data.ratios?.margen_utilidad_neta?.periodoActual ?? 0) - (data.ratios?.margen_utilidad_neta?.periodoAnterior ?? 0) },
-    ],
-    [
-      'ROA - Rendimiento s/ Activos (%)',
-      'Utilidad Neta / Activos Totales',
-      data.ratios?.rentabilidad_activo_roa?.periodoAnterior ?? data.ratios?.roa?.periodoAnterior ?? 0,
-      data.ratios?.rentabilidad_activo_roa?.periodoActual ?? data.ratios?.roa?.periodoActual ?? 0,
-      { f: 'D30-C30', v: (data.ratios?.rentabilidad_activo_roa?.periodoActual ?? 0) - (data.ratios?.rentabilidad_activo_roa?.periodoAnterior ?? 0) },
-    ],
-    [
-      'ROE - Rendimiento s/ Patrimonio (%)',
-      'Utilidad Neta / Capital Contable',
-      data.ratios?.rentabilidad_patrimonio_roe?.periodoAnterior ?? data.ratios?.roe?.periodoAnterior ?? 0,
-      data.ratios?.rentabilidad_patrimonio_roe?.periodoActual ?? data.ratios?.roe?.periodoActual ?? 0,
-      { f: 'D31-C31', v: (data.ratios?.rentabilidad_patrimonio_roe?.periodoActual ?? 0) - (data.ratios?.rentabilidad_patrimonio_roe?.periodoAnterior ?? 0) },
-    ],
+    profitability('Margen Neto (%)', 'Utilidad Neta / Ventas Netas', 'margen_utilidad_neta', 'margen_neto', 29),
+    profitability('ROA - Rendimiento s/ Activos (%)', 'Utilidad Neta / Activos Totales', 'rentabilidad_activo_roa', 'roa', 30),
+    profitability('ROE - Rendimiento s/ Patrimonio (%)', 'Utilidad Neta / Capital Contable', 'rentabilidad_patrimonio_roe', 'roe', 31),
   ];
 
   const wsRatios = XLSX.utils.aoa_to_sheet(ratiosRows);
@@ -220,7 +225,7 @@ export function exportToExcel(data: ExportDataPayload) {
     ['2. ANÁLISIS VERTICAL Y HORIZONTAL'],
     [''],
     ['BALANCE GENERAL'],
-    ['Cuenta', 'Período Actual ($)', 'Vert. Act. (%)', 'Período Anterior ($)', 'Vert. Ant. (%)', 'Var. Absoluta ($)', 'Var. Relativa (%)'],
+    ['Cuenta', 'Período Actual (' + currency + ')', 'Vert. Act. (%)', 'Período Anterior (' + currency + ')', 'Vert. Ant. (%)', 'Var. Absoluta (' + currency + ')', 'Var. Relativa (%)'],
   ];
 
   const bsRows = data.verticalHorizontal.balanceSheet || [];
@@ -249,7 +254,7 @@ export function exportToExcel(data: ExportDataPayload) {
   const isStartRow = vhRows.length + 3;
   vhRows.push(['']);
   vhRows.push(['ESTADO DE RESULTADOS']);
-  vhRows.push(['Cuenta', 'Período Actual ($)', 'Vert. Act. (%)', 'Período Anterior ($)', 'Vert. Ant. (%)', 'Var. Absoluta ($)', 'Var. Relativa (%)']);
+  vhRows.push(['Cuenta', 'Período Actual (' + currency + ')', 'Vert. Act. (%)', 'Período Anterior (' + currency + ')', 'Vert. Ant. (%)', 'Var. Absoluta (' + currency + ')', 'Var. Relativa (%)']);
 
   const isRows = data.verticalHorizontal.incomeStatement || [];
   const isVentasRowIndex = isStartRow + 1;
@@ -282,7 +287,7 @@ export function exportToExcel(data: ExportDataPayload) {
   const peRows: any[] = [
     ['3. PUNTO DE EQUILIBRIO (BREAK-EVEN)'],
     [''],
-    ['Componente Financiero', 'Fórmula', 'Período Anterior ($)', 'Período Actual ($)', 'Variación ($)'],
+    ['Componente Financiero', 'Fórmula', 'Período Anterior (' + currency + ')', 'Período Actual (' + currency + ')', 'Variación (' + currency + ')'],
     [
       'Ventas Netas Totales (V)',
       'Ingresos Operativos',
@@ -319,14 +324,14 @@ export function exportToExcel(data: ExportDataPayload) {
       { f: 'D8-C8', v: (data.breakEven?.periodoActual?.razonMargenContribucion ?? 0) - (data.breakEven?.periodoAnterior?.razonMargenContribucion ?? 0) },
     ],
     [
-      'PUNTO DE EQUILIBRIO EN VENTAS ($)',
+      'PUNTO DE EQUILIBRIO EN VENTAS (' + currency + ')',
       'Costos Fijos / RMC',
       { f: 'C6/C8', v: data.breakEven?.periodoAnterior?.puntoEquilibrioVentas ?? 0 },
       { f: 'D6/D8', v: data.breakEven?.periodoActual?.puntoEquilibrioVentas ?? 0 },
       { f: 'D9-C9', v: (data.breakEven?.periodoActual?.puntoEquilibrioVentas ?? 0) - (data.breakEven?.periodoAnterior?.puntoEquilibrioVentas ?? 0) },
     ],
     [
-      'Margen de Seguridad ($)',
+      'Margen de Seguridad (' + currency + ')',
       'Ventas - Punto de Equilibrio',
       { f: 'C4-C9', v: data.breakEven?.periodoAnterior?.margenSeguridadMonto ?? 0 },
       { f: 'D4-D9', v: data.breakEven?.periodoActual?.margenSeguridadMonto ?? 0 },
@@ -345,9 +350,9 @@ export function exportToExcel(data: ExportDataPayload) {
     peRows.push(['']);
     peRows.push(['DESGLOSE UNITARIO (UNIT ECONOMICS)']);
     peRows.push(['Métrica Unitaria', 'Fórmula', 'Período Anterior', 'Período Actual', 'Variación']);
-    peRows.push(['Precio de Venta Unitario (PVU) ($)', 'Entrada', data.breakEvenUnits.periodoAnterior?.pvu ?? 0, data.breakEvenUnits.periodoActual?.pvu ?? 0, { f: 'D15-C15', v: (data.breakEvenUnits.periodoActual?.pvu ?? 0) - (data.breakEvenUnits.periodoAnterior?.pvu ?? 0) }]);
-    peRows.push(['Costo Variable Unitario (CVU) ($)', 'CV / Unidades', data.breakEvenUnits.periodoAnterior?.costoVariableUnitario ?? 0, data.breakEvenUnits.periodoActual?.costoVariableUnitario ?? 0, { f: 'D16-C16', v: (data.breakEvenUnits.periodoActual?.costoVariableUnitario ?? 0) - (data.breakEvenUnits.periodoAnterior?.costoVariableUnitario ?? 0) }]);
-    peRows.push(['Margen Contribución Unitario (MCU) ($)', 'PVU - CVU', { f: 'C15-C16', v: data.breakEvenUnits.periodoAnterior?.margenContribucionUnitario ?? 0 }, { f: 'D15-D16', v: data.breakEvenUnits.periodoActual?.margenContribucionUnitario ?? 0 }, { f: 'D17-C17', v: 0 }]);
+    peRows.push(['Precio de Venta Unitario (PVU) (' + currency + ')', 'Entrada', data.breakEvenUnits.periodoAnterior?.pvu ?? 0, data.breakEvenUnits.periodoActual?.pvu ?? 0, { f: 'D15-C15', v: (data.breakEvenUnits.periodoActual?.pvu ?? 0) - (data.breakEvenUnits.periodoAnterior?.pvu ?? 0) }]);
+    peRows.push(['Costo Variable Unitario (CVU) (' + currency + ')', 'CV / Unidades', data.breakEvenUnits.periodoAnterior?.costoVariableUnitario ?? 0, data.breakEvenUnits.periodoActual?.costoVariableUnitario ?? 0, { f: 'D16-C16', v: (data.breakEvenUnits.periodoActual?.costoVariableUnitario ?? 0) - (data.breakEvenUnits.periodoAnterior?.costoVariableUnitario ?? 0) }]);
+    peRows.push(['Margen Contribución Unitario (MCU) (' + currency + ')', 'PVU - CVU', { f: 'C15-C16', v: data.breakEvenUnits.periodoAnterior?.margenContribucionUnitario ?? 0 }, { f: 'D15-D16', v: data.breakEvenUnits.periodoActual?.margenContribucionUnitario ?? 0 }, { f: 'D17-C17', v: 0 }]);
     peRows.push(['Punto de Equilibrio en Unidades (u)', 'CF / MCU', { f: 'C6/C17', v: data.breakEvenUnits.periodoAnterior?.peUnidades ?? 0 }, { f: 'D6/D17', v: data.breakEvenUnits.periodoActual?.peUnidades ?? 0 }, { f: 'D18-C18', v: 0 }]);
     peRows.push(['Margen de Seguridad en Unidades (u)', 'MS ($) / PVU', { f: 'C10/C15', v: data.breakEvenUnits.periodoAnterior?.margenSeguridadUnidades ?? 0 }, { f: 'D10/D15', v: data.breakEvenUnits.periodoActual?.margenSeguridadUnidades ?? 0 }, { f: 'D19-C19', v: 0 }]);
   }
@@ -358,28 +363,29 @@ export function exportToExcel(data: ExportDataPayload) {
   // ==========================================
   // HOJA 4: SISTEMA DUPONT
   // ==========================================
-  const mNetoAnt = data.ratios?.dupont_margen_neta?.periodoAnterior ?? data.ratios?.margen_utilidad_neta?.periodoAnterior ?? 0.10;
-  const mNetoAct = data.ratios?.dupont_margen_neta?.periodoActual ?? data.ratios?.margen_utilidad_neta?.periodoActual ?? 0.14;
-  const rotActAnt = data.ratios?.dupont_rotacion_activos?.periodoAnterior ?? data.ratios?.rotacion_activos_totales?.periodoAnterior ?? 0.74;
-  const rotActAct = data.ratios?.dupont_rotacion_activos?.periodoActual ?? data.ratios?.rotacion_activos_totales?.periodoActual ?? 0.81;
-  const apalAnt = data.ratios?.dupont_apalancamiento?.periodoAnterior ?? 1.70;
-  const apalAct = data.ratios?.dupont_apalancamiento?.periodoActual ?? 1.61;
+  const mNetoAnt = data.ratios?.dupont_margen_neta?.periodoAnterior ?? data.ratios?.margen_utilidad_neta?.periodoAnterior;
+  const mNetoAct = data.ratios?.dupont_margen_neta?.periodoActual ?? data.ratios?.margen_utilidad_neta?.periodoActual;
+  const rotActAnt = data.ratios?.dupont_rotacion_activos?.periodoAnterior ?? data.ratios?.rotacion_activos_totales?.periodoAnterior;
+  const rotActAct = data.ratios?.dupont_rotacion_activos?.periodoActual ?? data.ratios?.rotacion_activos_totales?.periodoActual;
+  const apalAnt = data.ratios?.dupont_apalancamiento?.periodoAnterior;
+  const apalAct = data.ratios?.dupont_apalancamiento?.periodoActual;
+  const factors = compareDupont(data.ratios);
+  const factor = (change?: number) => change == null ? unavailable : formatNumber(change * 100) + ' pp';
+  const roePrior = mNetoAnt == null || rotActAnt == null || apalAnt == null
+    ? unavailable : { f: 'C5*C6*C7', v: mNetoAnt * rotActAnt * apalAnt };
+  const roeCurrent = mNetoAct == null || rotActAct == null || apalAct == null
+    ? unavailable : { f: 'D5*D6*D7', v: mNetoAct * rotActAct * apalAct };
 
   const dupontRows: any[] = [
     ['4. SISTEMA DUPONT (DESGLOSE DEL ROE)'],
     ['Fórmula: ROE = Margen Neto (%) × Rotación de Activos (veces) × Multiplicador de Capital (veces)'],
     [''],
-    ['Componente DuPont', 'Fórmula', 'Período Anterior', 'Período Actual', 'Impacto Factorial en ROE'],
-    ['1. Margen Neto (%)', 'Utilidad Neta / Ventas', mNetoAnt, mNetoAct, 'Eficiencia en Costos y Gastos'],
-    ['2. Rotación de Activos (veces)', 'Ventas / Activos Totales', rotActAnt, rotActAct, 'Productividad de Activos'],
-    ['3. Multiplicador de Capital (veces)', 'Activos Totales / Capital', apalAnt, apalAct, 'Apalancamiento Patrimonial'],
-    [
-      'ROE RESULTANTE (%)',
-      '(1) × (2) × (3)',
-      { f: 'C5*C6*C7', v: mNetoAnt * rotActAnt * apalAnt },
-      { f: 'D5*D6*D7', v: mNetoAct * rotActAct * apalAct },
-      { f: 'D8-C8', v: (mNetoAct * rotActAct * apalAct) - (mNetoAnt * rotActAnt * apalAnt) },
-    ],
+    ['Componente DuPont', 'Fórmula', previous, current, 'Impacto Factorial en ROE'],
+    ['1. Margen Neto (%)', 'Utilidad Neta / Ventas', mNetoAnt ?? unavailable, mNetoAct ?? unavailable, factor(factors?.margin)],
+    ['2. Rotación de Activos (veces)', 'Ventas / Activos Totales', rotActAnt ?? unavailable, rotActAct ?? unavailable, factor(factors?.turnover)],
+    ['3. Multiplicador de Capital (veces)', 'Activos Totales / Capital', apalAnt ?? unavailable, apalAct ?? unavailable, factor(factors?.leverage)],
+    ['ROE RESULTANTE (%)', '(1) × (2) × (3)', roePrior, roeCurrent,
+      factors ? { f: 'D8-C8', v: factors.current - factors.previous } : unavailable],
   ];
 
   const wsDuPont = XLSX.utils.aoa_to_sheet(dupontRows);
@@ -429,7 +435,7 @@ export function exportToExcel(data: ExportDataPayload) {
   const eafRows: any[] = [
     ['6. ESTADO DE ORIGEN Y APLICACIÓN DE FONDOS (EAF)'],
     [''],
-    ['Cuenta', 'Período Actual ($)', 'Período Anterior ($)', 'Cambio Neto ($)', 'Origen (Fuente) ($)', 'Aplicación (Uso) ($)'],
+    ['Cuenta', 'Período Actual (' + currency + ')', 'Período Anterior (' + currency + ')', 'Cambio Neto (' + currency + ')', 'Origen (Fuente) (' + currency + ')', 'Aplicación (Uso) (' + currency + ')'],
   ];
 
   let eafRowIndex = 4;
@@ -512,7 +518,7 @@ export function exportToExcel(data: ExportDataPayload) {
     ['Fecha:', data.reportDate || new Date().toLocaleDateString('es-ES')],
     [''],
     ['MÉTODO INDIRECTO (CONCILIACIÓN DESDE LA UTILIDAD NETA)'],
-    ['Actividad / Partida Contable', 'Monto ($)'],
+    ['Actividad / Partida Contable', 'Monto (' + currency + ')'],
   ];
 
   if (efeData) {
@@ -553,7 +559,7 @@ export function exportToExcel(data: ExportDataPayload) {
     if (efeData.metodoDirecto) {
       efeRows.push(['']);
       efeRows.push(['MÉTODO DIRECTO (COBROS Y PAGOS MONETARIOS OPERATIVOS)']);
-      efeRows.push(['Concepto Monetario', 'Monto ($)']);
+      efeRows.push(['Concepto Monetario', 'Monto (' + currency + ')']);
       efeData.metodoDirecto.entradasOperacion?.forEach((ent: any) => {
         efeRows.push([ent.cuenta, ent.monto]);
       });
@@ -582,7 +588,7 @@ export function exportToExcel(data: ExportDataPayload) {
     ['Fecha:', data.reportDate || new Date().toLocaleDateString('es-ES')],
     [''],
     ['A. PRESUPUESTO DE VENTAS PROYECTADAS'],
-    ['Trimestre', 'Ventas Contado ($)', 'Ventas Crédito ($)', 'Ventas Totales Proyectadas ($)'],
+    ['Trimestre', 'Ventas Contado (' + currency + ')', 'Ventas Crédito (' + currency + ')', 'Ventas Totales Proyectadas (' + currency + ')'],
   ];
 
   if (budgetData) {
@@ -598,7 +604,7 @@ export function exportToExcel(data: ExportDataPayload) {
 
     budgetRows.push(['']);
     budgetRows.push(['B. PRESUPUESTO DE COMPRAS REQUERIDAS']);
-    budgetRows.push(['Trimestre', 'Costo de Ventas ($)', 'Inv. Final Deseado ($)', 'Necesidad Total ($)', 'Inv. Inicial ($)', 'Compras Requeridas ($)']);
+    budgetRows.push(['Trimestre', 'Costo de Ventas (' + currency + ')', 'Inv. Final Deseado (' + currency + ')', 'Necesidad Total (' + currency + ')', 'Inv. Inicial (' + currency + ')', 'Compras Requeridas (' + currency + ')']);
     budgetData.presupuestoCompras.forEach((c) => {
       budgetRows.push([c.periodo, c.costoVentas, c.inventarioFinalDeseado, c.costoVentas + c.inventarioFinalDeseado, c.inventarioInicial, c.comprasRequeridas]);
     });
@@ -613,7 +619,7 @@ export function exportToExcel(data: ExportDataPayload) {
 
     budgetRows.push(['']);
     budgetRows.push(['C. PRESUPUESTO DE GASTOS OPERATIVOS']);
-    budgetRows.push(['Trimestre', 'Gastos Fijos ($)', 'Gastos Variables ($)', 'Total Gastos Operativos ($)']);
+    budgetRows.push(['Trimestre', 'Gastos Fijos (' + currency + ')', 'Gastos Variables (' + currency + ')', 'Total Gastos Operativos (' + currency + ')']);
     budgetData.presupuestoGastos.forEach((g) => {
       budgetRows.push([g.periodo, g.gastosFijos, g.gastosVariables, g.totalGastos]);
     });
@@ -628,14 +634,14 @@ export function exportToExcel(data: ExportDataPayload) {
     budgetRows.push(['D. PRESUPUESTO DE CAJA Y TESORERÍA']);
     budgetRows.push([
       'Trimestre',
-      'Saldo Inicial ($)',
-      'Entradas Efectivo ($)',
-      'Salidas Efectivo ($)',
-      'Flujo Neto ($)',
-      'Saldo Antes Financ. ($)',
-      'Saldo Mínimo ($)',
-      'Financiamiento Requerido ($)',
-      'Saldo Final ($)',
+      'Saldo Inicial (' + currency + ')',
+      'Entradas Efectivo (' + currency + ')',
+      'Salidas Efectivo (' + currency + ')',
+      'Flujo Neto (' + currency + ')',
+      'Saldo Antes Financ. (' + currency + ')',
+      'Saldo Mínimo (' + currency + ')',
+      'Financiamiento Requerido (' + currency + ')',
+      'Saldo Final (' + currency + ')',
     ]);
     budgetData.presupuestoCaja.forEach((c) => {
       budgetRows.push([
@@ -680,7 +686,7 @@ export function exportToExcel(data: ExportDataPayload) {
     [`Supuestos: Crecimiento de Ventas: ${proformaData.tasaCrecimientoVentas}% | Tasa de Retención de Utilidades: ${proformaData.tasaRetencionUtilidadesPct}%`],
     [''],
     ['A. ESTADO DE RESULTADOS PROFORMA'],
-    ['Concepto', proformaData.periodoAnteriorLabel || 'Período Anterior ($)', proformaData.periodoActualLabel || 'Período Actual ($)', proformaData.proyeccionLabel || 'Proyección Proforma ($)', 'Variación / Crecimiento (%)'],
+    ['Concepto', proformaData.periodoAnteriorLabel || 'Período Anterior (' + currency + ')', proformaData.periodoActualLabel || 'Período Actual (' + currency + ')', proformaData.proyeccionLabel || 'Proyección Proforma (' + currency + ')', 'Variación / Crecimiento (%)'],
   ];
 
   if (proformaData) {
@@ -696,7 +702,7 @@ export function exportToExcel(data: ExportDataPayload) {
 
     proformaRows.push(['']);
     proformaRows.push(['B. BALANCE GENERAL PROFORMA']);
-    proformaRows.push(['Cuenta / Agrupación', proformaData.periodoAnteriorLabel || 'Período Anterior ($)', proformaData.periodoActualLabel || 'Período Actual ($)', proformaData.proyeccionLabel || 'Proyección Proforma ($)', 'Distribución (%)']);
+    proformaRows.push(['Cuenta / Agrupación', proformaData.periodoAnteriorLabel || 'Período Anterior (' + currency + ')', proformaData.periodoActualLabel || 'Período Actual (' + currency + ')', proformaData.proyeccionLabel || 'Proyección Proforma (' + currency + ')', 'Distribución (%)']);
     proformaData.balanceGeneralFilas.forEach((row) => {
       proformaRows.push([
         row.concepto,
@@ -709,7 +715,7 @@ export function exportToExcel(data: ExportDataPayload) {
 
     proformaRows.push(['']);
     proformaRows.push(['C. CÁLCULO DEL FINANCIAMIENTO EXTERNO REQUERIDO (FER / DFN)']);
-    proformaRows.push(['Componente FER', 'Monto Proforma ($)', 'Fórmula / Significado']);
+    proformaRows.push(['Componente FER', 'Monto Proforma (' + currency + ')', 'Fórmula / Significado']);
     proformaRows.push(['Total Activos Proforma Requeridos', proformaData.balanceGeneralProforma.totalActivoProforma, 'Inversión total en activos requerida']);
     proformaRows.push(['Total Pasivo y Patrimonio Proforma', proformaData.balanceGeneralProforma.totalPasivoYPatrimonio, 'Financiamiento espontáneo y utilidades retenidas']);
     proformaRows.push([
@@ -739,7 +745,7 @@ export function exportToExcel(data: ExportDataPayload) {
     ['2. Actividad y Rotación Operativa', `Días Cobro: ${formatDays(data.ratios?.dias_cobro?.periodoActual ?? data.ratios?.periodo_promedio_cobro?.periodoActual)} | Días Inventario: ${formatDays(data.ratios?.dias_inventario?.periodoActual)}`, 'Acelerar rotación de existencias y acortar días de cobranza para optimizar el ciclo de conversión de efectivo.'],
     ['3. Endeudamiento y Solvencia', `Endeudamiento: ${formatPercent(data.ratios?.razon_endeudamiento?.periodoActual ?? data.ratios?.endeudamiento_total?.periodoActual)} | Cobertura Intereses: ${formatNumber(data.ratios?.cobertura_intereses?.periodoActual)} veces`, 'Estructura patrimonial con moderado riesgo crediticio y capacidad de absorción del servicio de deuda.'],
     ['4. Punto de Equilibrio', `Ventas de Equilibrio: $ ${formatNumber(data.breakEven?.periodoActual?.puntoEquilibrioVentas)} | Margen Seguridad: ${formatPercent(data.breakEven?.periodoActual?.margenSeguridadPorcentaje, false)}`, 'Monitorear costos fijos para mantener amplio margen de absorción ante variaciones de demanda.'],
-    ['5. Rentabilidad y DuPont', `ROE: ${formatPercent(data.ratios?.dupont_roe?.periodoActual ?? data.ratios?.rentabilidad_patrimonio_roe?.periodoActual)} | Margen Neto: ${formatPercent(data.ratios?.dupont_margen_neta?.periodoActual ?? data.ratios?.margen_utilidad_neta?.periodoActual)}`, 'El motor principal es la eficiencia en costos y la productividad de activos, con apalancamiento controlado.'],
+    ['5. Rentabilidad y DuPont', `ROE: ${formatPercent(data.ratios?.dupont_roe?.periodoActual ?? data.ratios?.rentabilidad_patrimonio_roe?.periodoActual)} | Margen Neto: ${formatPercent(data.ratios?.dupont_margen_neta?.periodoActual ?? data.ratios?.margen_utilidad_neta?.periodoActual)}`, describeDupont(data.ratios)],
     ['6. Grados de Apalancamiento', `GAO: ${formatNumber(data.leverage?.periodoActual?.gao)} | GAF: ${formatNumber(data.leverage?.periodoActual?.gaf)} | GAT: ${formatNumber(data.leverage?.periodoActual?.gat)}`, 'Apalancamiento balanceado que multiplica de forma positiva las ventas en utilidad neta.'],
     ['7. Origen y Aplicación (EAF)', `Total Fondos Movilizados: $ ${formatNumber(data.eaf?.totalOrigen)}`, 'Disciplina en la asignación de capital; generación operativa dirigida a fortalecer activos y liquidez.'],
     ['8. Flujo de Efectivo (EFE)', efeData ? `Flujo Operativo: $ ${formatNumber(efeData.metodoIndirecto.totalOperacion)} | Variación Neta: $ ${formatNumber(efeData.resumen.aumentoNetoEfectivo)}` : 'Información calculada', 'Asegurar que la utilidad contable se traduzca en caja libre positiva y reduzca la necesidad de crédito externo.'],
@@ -750,16 +756,26 @@ export function exportToExcel(data: ExportDataPayload) {
   XLSX.utils.book_append_sheet(wb, wsConclusion, '10. Conclusiones');
 
   // Trigger download of 9-module workbook
-  const filename = `Informe_Financiero_Integral_9_Modulos_${new Date().toISOString().slice(0, 10)}.xlsx`;
-  XLSX.writeFile(wb, filename);
+  return wb;
+}
+
+export function exportToExcel(data: ExportDataPayload) {
+  const filename = 'Informe_Financiero_Integral_' + new Date().toISOString().slice(0, 10) + '.xlsx';
+  XLSX.writeFile(createFinancialWorkbook(data), filename);
 }
 
 /**
  * Generates the clean full-report HTML string used by both Word and PDF
  */
 export function generateFinancialReportHTML(data: ExportDataPayload): string {
-  const company = data.companyName || 'Empresa Analizada';
-  const dateStr = data.reportDate || new Date().toLocaleDateString('es-ES');
+  const escape = (value: string) => value.replace(/[&<>"']/g, (character) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!
+  );
+  const company = escape(data.companyName || 'Empresa Analizada');
+  const previous = escape(data.previousPeriod || 'Período Anterior');
+  const current = escape(data.currentPeriod || 'Período Actual');
+  const currency = escape(data.currency || 'Moneda no especificada');
+  const dateStr = escape(data.reportDate || new Date().toLocaleDateString('es-ES'));
 
   const rawMsAct = data.breakEven?.periodoActual?.margenSeguridadPorcentaje;
   const msPctAct = rawMsAct !== null && rawMsAct !== undefined ? (rawMsAct > 1 ? rawMsAct / 100 : rawMsAct) : null;
@@ -768,9 +784,6 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
 
   const roeAct = data.ratios?.dupont_roe?.periodoActual ?? data.ratios?.rentabilidad_patrimonio_roe?.periodoActual;
   const roeAnt = data.ratios?.dupont_roe?.periodoAnterior ?? data.ratios?.rentabilidad_patrimonio_roe?.periodoAnterior;
-  const gaoAct = data.leverage?.periodoActual?.gao;
-  const gafAct = data.leverage?.periodoActual?.gaf;
-  const gatAct = data.leverage?.periodoActual?.gat;
 
   const efeData: EFEDetailedResult | null = data.efeDetailed || (data.financialData?.balanceSheet && data.financialData?.incomeStatement
     ? calculateEFEDetailed(data.financialData.balanceSheet, data.financialData.incomeStatement)
@@ -782,7 +795,7 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
 
   const proformaData: ProformaResult = data.proforma || calculateProformaStatements(data.financialData);
 
-  return `
+  const html = `
     <!DOCTYPE html>
     <html lang="es">
     <head>
@@ -889,6 +902,7 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
         .page-break { page-break-before: always; }
         @media print {
           body { padding: 0; }
+          th, td { padding-top: 4px; padding-bottom: 4px; }
           .no-print { display: none; }
         }
       </style>
@@ -896,9 +910,10 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
     <body>
       <div class="header-title">INFORME EJECUTIVO DE ANÁLISIS FINANCIERO</div>
       <div class="meta-header">
-        <strong>Entidad / Empresa:</strong> ${company} &nbsp;|&nbsp; 
-        <strong>Fecha de Emisión:</strong> ${dateStr} &nbsp;|&nbsp; 
-        <strong>Alcance:</strong> Análisis Consolidado
+        <strong>Empresa:</strong> ${company} &nbsp;|&nbsp;
+        <strong>Fecha:</strong> ${dateStr} &nbsp;|&nbsp;
+        <strong>Moneda:</strong> ${currency} &nbsp;|&nbsp;
+        <strong>Períodos:</strong> ${previous} / ${current}
       </div>
 
       <!-- ================= 1. RAZONES FINANCIERAS ================= -->
@@ -1084,22 +1099,22 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
         <thead>
           <tr>
             <th>Cuenta</th>
-            <th class="text-right">Período Actual ($)</th>
+            <th class="text-right">${current} (${currency})</th>
             <th class="text-right">Vert. Act. (%)</th>
-            <th class="text-right">Período Anterior ($)</th>
+            <th class="text-right">${previous} (${currency})</th>
             <th class="text-right">Vert. Ant. (%)</th>
-            <th class="text-right">Var. Absoluta ($)</th>
+            <th class="text-right">Var. Absoluta (${currency})</th>
             <th class="text-right">Var. Relativa (%)</th>
           </tr>
         </thead>
         <tbody>
           ${data.verticalHorizontal?.balanceSheet?.map(r => r.isHeader ? `
             <tr class="section-header-row">
-              <td colspan="7"><strong>${formatAccountName(r.cuenta)}</strong></td>
+              <td colspan="7"><strong>${escape(String(formatAccountName(r.cuenta)))}</strong></td>
             </tr>
           ` : `
             <tr ${r.isGrandTotal ? 'style="font-weight:bold;background:#f8fafc;"' : ''}>
-              <td>${formatAccountName(r.cuenta)}</td>
+              <td>${escape(String(formatAccountName(r.cuenta)))}</td>
               <td class="text-right">${formatNumber(r.periodoActual)}</td>
               <td class="text-right">${r.verticalActual !== null ? r.verticalActual.toFixed(2) + '%' : '—'}</td>
               <td class="text-right">${formatNumber(r.periodoAnterior)}</td>
@@ -1116,22 +1131,22 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
         <thead>
           <tr>
             <th>Renglón / Cuenta</th>
-            <th class="text-right">Período Actual ($)</th>
+            <th class="text-right">${current} (${currency})</th>
             <th class="text-right">Vert. Act. (%)</th>
-            <th class="text-right">Período Anterior ($)</th>
+            <th class="text-right">${previous} (${currency})</th>
             <th class="text-right">Vert. Ant. (%)</th>
-            <th class="text-right">Var. Absoluta ($)</th>
+            <th class="text-right">Var. Absoluta (${currency})</th>
             <th class="text-right">Var. Relativa (%)</th>
           </tr>
         </thead>
         <tbody>
           ${data.verticalHorizontal?.incomeStatement?.map(r => r.isHeader ? `
             <tr class="section-header-row">
-              <td colspan="7"><strong>${formatAccountName(r.cuenta)}</strong></td>
+              <td colspan="7"><strong>${escape(String(formatAccountName(r.cuenta)))}</strong></td>
             </tr>
           ` : `
             <tr ${r.isGrandTotal || r.isTotal ? 'style="font-weight:bold;background:#f8fafc;"' : ''}>
-              <td>${formatAccountName(r.cuenta)}</td>
+              <td>${escape(String(formatAccountName(r.cuenta)))}</td>
               <td class="text-right">${formatNumber(r.periodoActual)}</td>
               <td class="text-right">${r.verticalActual !== null ? r.verticalActual.toFixed(2) + '%' : '—'}</td>
               <td class="text-right">${formatNumber(r.periodoAnterior)}</td>
@@ -1149,9 +1164,9 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
         <thead>
           <tr>
             <th>Componente Financiero</th>
-            <th class="text-right">Período Anterior ($)</th>
-            <th class="text-right">Período Actual ($)</th>
-            <th class="text-right">Variación ($)</th>
+            <th class="text-right">${previous} (${currency})</th>
+            <th class="text-right">${current} (${currency})</th>
+            <th class="text-right">Variación (${currency})</th>
           </tr>
         </thead>
         <tbody>
@@ -1180,7 +1195,7 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
             <td class="text-right">${formatNumber((data.breakEven?.periodoActual?.margenContribucion ?? 0) - (data.breakEven?.periodoAnterior?.margenContribucion ?? 0))}</td>
           </tr>
           <tr style="background:#f8fafc;">
-            <td><strong>PUNTO DE EQUILIBRIO EN VENTAS ($)</strong></td>
+            <td><strong>PUNTO DE EQUILIBRIO EN VENTAS (${currency})</strong></td>
             <td class="text-right">$ ${formatNumber(data.breakEven?.periodoAnterior?.puntoEquilibrioVentas)}</td>
             <td class="text-right text-bold" style="color:#1e3a8a;">$ ${formatNumber(data.breakEven?.periodoActual?.puntoEquilibrioVentas)}</td>
             <td class="text-right">$ ${formatNumber((data.breakEven?.periodoActual?.puntoEquilibrioVentas ?? 0) - (data.breakEven?.periodoAnterior?.puntoEquilibrioVentas ?? 0))}</td>
@@ -1227,8 +1242,8 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
           <tr>
             <td><strong>3. Multiplicador de Capital</strong></td>
             <td>Activo Total / Patrimonio</td>
-            <td class="text-right">${formatNumber(data.ratios?.dupont_apalancamiento?.periodoAnterior ?? 1.70)} veces</td>
-            <td class="text-right text-bold">${formatNumber(data.ratios?.dupont_apalancamiento?.periodoActual ?? 1.61)} veces</td>
+            <td class="text-right">${formatNumber(data.ratios?.dupont_apalancamiento?.periodoAnterior)} veces</td>
+            <td class="text-right text-bold">${formatNumber(data.ratios?.dupont_apalancamiento?.periodoActual)} veces</td>
             <td>Apalancamiento y Estructura Financiera</td>
           </tr>
           <tr style="background:#f8fafc; font-weight:bold;">
@@ -1284,11 +1299,11 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
         <thead>
           <tr>
             <th>Concepto de Fondos / Cuenta</th>
-            <th class="text-right">Período Actual ($)</th>
-            <th class="text-right">Período Anterior ($)</th>
-            <th class="text-right">Variación ($)</th>
-            <th class="text-right" style="color:#16a34a;">Origen (Fuente) ($)</th>
-            <th class="text-right" style="color:#dc2626;">Aplicación (Uso) ($)</th>
+            <th class="text-right">${current} (${currency})</th>
+            <th class="text-right">${previous} (${currency})</th>
+            <th class="text-right">Variación (${currency})</th>
+            <th class="text-right" style="color:#16a34a;">Origen (Fuente) (${currency})</th>
+            <th class="text-right" style="color:#dc2626;">Aplicación (Uso) (${currency})</th>
           </tr>
         </thead>
         <tbody>
@@ -1296,7 +1311,7 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
             <tr class="section-header-row"><td colspan="6">ACTIVOS</td></tr>
             ${data.eaf.activos.map((item: any) => `
               <tr>
-                <td>${formatAccountName(item.cuenta)}</td>
+                <td>${escape(String(formatAccountName(item.cuenta)))}</td>
                 <td class="text-right">${formatNumber(item.periodoActual)}</td>
                 <td class="text-right">${formatNumber(item.periodoAnterior)}</td>
                 <td class="text-right">${formatNumber(item.cambio)}</td>
@@ -1310,7 +1325,7 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
             <tr class="section-header-row"><td colspan="6">PASIVOS</td></tr>
             ${data.eaf.pasivos.map((item: any) => `
               <tr>
-                <td>${formatAccountName(item.cuenta)}</td>
+                <td>${escape(String(formatAccountName(item.cuenta)))}</td>
                 <td class="text-right">${formatNumber(item.periodoActual)}</td>
                 <td class="text-right">${formatNumber(item.periodoAnterior)}</td>
                 <td class="text-right">${formatNumber(item.cambio)}</td>
@@ -1324,7 +1339,7 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
             <tr class="section-header-row"><td colspan="6">CAPITAL CONTABLE</td></tr>
             ${data.eaf.capitalContable.map((item: any) => `
               <tr>
-                <td>${formatAccountName(item.cuenta)}</td>
+                <td>${escape(String(formatAccountName(item.cuenta)))}</td>
                 <td class="text-right">${formatNumber(item.periodoActual)}</td>
                 <td class="text-right">${formatNumber(item.periodoAnterior)}</td>
                 <td class="text-right">${formatNumber(item.cambio)}</td>
@@ -1352,7 +1367,7 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
         <thead>
           <tr>
             <th>Concepto de Flujo / Partida Contable</th>
-            <th class="text-right">Monto ($)</th>
+            <th class="text-right">Monto (${currency})</th>
             <th>Naturaleza / Clasificación</th>
           </tr>
         </thead>
@@ -1365,14 +1380,14 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
           </tr>
           ${efeData.metodoIndirecto.ajustesPartidasNoEfectivo.map((item: any) => `
             <tr>
-              <td style="padding-left:16px;">${item.cuenta}</td>
+              <td style="padding-left:16px;">${escape(String(item.cuenta))}</td>
               <td class="text-right">${formatNumber(item.monto)}</td>
               <td>Ajuste No Monetario</td>
             </tr>
           `).join('')}
           ${efeData.metodoIndirecto.operacion.filter((op: any) => op.subcategoria === 'Capital de Trabajo').map((item: any) => `
             <tr>
-              <td style="padding-left:16px;">${item.cuenta}</td>
+              <td style="padding-left:16px;">${escape(String(item.cuenta))}</td>
               <td class="text-right">${formatNumber(item.monto)}</td>
               <td>Capital de Trabajo</td>
             </tr>
@@ -1388,7 +1403,7 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
           <tr class="section-header-row"><td colspan="3">2. ACTIVIDADES DE INVERSIÓN</td></tr>
           ${efeData.metodoIndirecto.inversion.map((item: any) => `
             <tr>
-              <td>${item.cuenta}</td>
+              <td>${escape(String(item.cuenta))}</td>
               <td class="text-right">${formatNumber(item.monto)}</td>
               <td>Inversión de Capital (CAPEX)</td>
             </tr>
@@ -1402,7 +1417,7 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
           <tr class="section-header-row"><td colspan="3">3. ACTIVIDADES DE FINANCIAMIENTO</td></tr>
           ${efeData.metodoIndirecto.financiamiento.map((item: any) => `
             <tr>
-              <td>${item.cuenta}</td>
+              <td>${escape(String(item.cuenta))}</td>
               <td class="text-right">${formatNumber(item.monto)}</td>
               <td>Estructura Financiera</td>
             </tr>
@@ -1445,11 +1460,11 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
         <thead>
           <tr>
             <th>Trimestre</th>
-            <th class="text-right">Ventas Contado ($)</th>
-            <th class="text-right">Ventas Crédito ($)</th>
-            <th class="text-right">Ventas Totales ($)</th>
-            <th class="text-right">Compras Requeridas ($)</th>
-            <th class="text-right">Gastos Operativos ($)</th>
+            <th class="text-right">Ventas Contado (${currency})</th>
+            <th class="text-right">Ventas Crédito (${currency})</th>
+            <th class="text-right">Ventas Totales (${currency})</th>
+            <th class="text-right">Compras Requeridas (${currency})</th>
+            <th class="text-right">Gastos Operativos (${currency})</th>
           </tr>
         </thead>
         <tbody>
@@ -1465,7 +1480,7 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
                 <td class="text-right">$ ${formatNumber(comp)}</td>
                 <td class="text-right">$ ${formatNumber(gast)}</td>
               </tr>
-            `;
+            `.replace(/\$(?=\s*[?-]?\d)/g, data.currency ? currency + ' ' : '');
           }).join('')}
           <tr style="background:#f1f5f9; font-weight:bold;">
             <td>TOTAL ANUAL</td>
@@ -1483,13 +1498,13 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
         <thead>
           <tr>
             <th>Trimestre</th>
-            <th class="text-right">Saldo Inicial ($)</th>
-            <th class="text-right">Cobros / Entradas ($)</th>
-            <th class="text-right">Pagos / Salidas ($)</th>
-            <th class="text-right">Flujo Neto ($)</th>
-            <th class="text-right">Saldo Mínimo ($)</th>
-            <th class="text-right">Financiamiento Req. ($)</th>
-            <th class="text-right">Saldo Final ($)</th>
+            <th class="text-right">Saldo Inicial (${currency})</th>
+            <th class="text-right">Cobros / Entradas (${currency})</th>
+            <th class="text-right">Pagos / Salidas (${currency})</th>
+            <th class="text-right">Flujo Neto (${currency})</th>
+            <th class="text-right">Saldo Mínimo (${currency})</th>
+            <th class="text-right">Financiamiento Req. (${currency})</th>
+            <th class="text-right">Saldo Final (${currency})</th>
           </tr>
         </thead>
         <tbody>
@@ -1536,16 +1551,16 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
         <thead>
           <tr>
             <th>Concepto Contable</th>
-            <th class="text-right">${proformaData.periodoAnteriorLabel || 'Anterior'}</th>
-            <th class="text-right">${proformaData.periodoActualLabel || 'Actual'}</th>
-            <th class="text-right" style="color:#1d4ed8;">${proformaData.proyeccionLabel || 'Proforma'}</th>
+            <th class="text-right">${previous}</th>
+            <th class="text-right">${current}</th>
+            <th class="text-right" style="color:#1d4ed8;">${escape(proformaData.proyeccionLabel || 'Proforma')}</th>
             <th class="text-right">Crecimiento (%)</th>
           </tr>
         </thead>
         <tbody>
           ${proformaData.estadoResultadosFilas.map((row: any) => `
             <tr style="${row.isHighlight ? 'background:#f8fafc; font-weight:bold;' : ''}">
-              <td>${row.isBold ? `<strong>${row.concepto}</strong>` : row.concepto}</td>
+              <td>${row.isBold ? `<strong>${escape(String(row.concepto))}</strong>` : escape(String(row.concepto))}</td>
               <td class="text-right">${formatNumber(row.anterior)}</td>
               <td class="text-right">${formatNumber(row.actual)}</td>
               <td class="text-right text-bold" style="${row.isHighlight ? 'color:#1d4ed8;' : ''}">${formatNumber(row.proforma)}</td>
@@ -1560,26 +1575,26 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
         <thead>
           <tr>
             <th>Cuenta / Grupo Patrimonial</th>
-            <th class="text-right">${proformaData.periodoAnteriorLabel || 'Anterior'}</th>
-            <th class="text-right">${proformaData.periodoActualLabel || 'Actual'}</th>
-            <th class="text-right" style="color:#1d4ed8;">${proformaData.proyeccionLabel || 'Proforma'}</th>
+            <th class="text-right">${previous}</th>
+            <th class="text-right">${current}</th>
+            <th class="text-right" style="color:#1d4ed8;">${escape(proformaData.proyeccionLabel || 'Proforma')}</th>
             <th class="text-right">Distribución (%)</th>
           </tr>
         </thead>
         <tbody>
           ${proformaData.balanceGeneralFilas.map((row: any) => {
             if (row.isCategoryHeader) {
-              return `<tr class="section-header-row"><td colspan="5">${row.concepto}</td></tr>`;
+              return `<tr class="section-header-row"><td colspan="5">${escape(String(row.concepto))}</td></tr>`;
             }
             return `
               <tr style="${row.isHighlight ? 'background:#f1f5f9; font-weight:bold;' : ''}">
-                <td style="${row.isSubcategoryHeader ? 'font-weight:600; padding-left:12px;' : ''}">${row.isBold ? `<strong>${row.concepto}</strong>` : row.concepto}</td>
+                <td style="${row.isSubcategoryHeader ? 'font-weight:600; padding-left:12px;' : ''}">${row.isBold ? `<strong>${escape(String(row.concepto))}</strong>` : escape(String(row.concepto))}</td>
                 <td class="text-right">${formatNumber(row.anterior)}</td>
                 <td class="text-right">${formatNumber(row.actual)}</td>
                 <td class="text-right text-bold" style="${row.isHighlight ? 'color:#1d4ed8;' : ''}">${formatNumber(row.proforma)}</td>
                 <td class="text-right">${row.distribucionPct !== null && row.distribucionPct !== undefined ? `${row.distribucionPct.toFixed(1)}%` : '—'}</td>
               </tr>
-            `;
+            `.replace(/\$(?=\s*[?-]?\d)/g, data.currency ? currency + ' ' : '');
           }).join('')}
         </tbody>
       </table>
@@ -1606,81 +1621,51 @@ export function generateFinancialReportHTML(data: ExportDataPayload): string {
       </div>
 
       <!-- ================= 10. CONCLUSIÓN Y DICTAMEN ESTRATÉGICO DIRECTIVO ================= -->
-      <h2>10. CONCLUSIÓN Y DICTAMEN ESTRATÉGICO DIRECTIVO</h2>
+      <h2>10. CONCLUSIÓN DEL ANÁLISIS</h2>
       <div class="recom-box">
-        <p style="font-size: 10pt; font-weight: bold; margin-bottom: 8px; color: #14532d;">
-          Dictamen Financiero Ejecutivo y Plan de Acción Directivo Integral (9 Módulos Consolidados):
-        </p>
-        
-        <div class="recom-item">
-          <strong>1. Liquidez y Capital de Trabajo:</strong>
-          La solvencia corriente de <strong>${formatNumber(data.ratios?.razon_circulante?.periodoActual ?? data.ratios?.razon_corriente?.periodoActual)}</strong> y prueba ácida de <strong>${formatNumber(data.ratios?.prueba_acida?.periodoActual ?? data.ratios?.razon_rapida?.periodoActual)}</strong> confirman una sólida holgura para cubrir obligaciones inmediatas sin presiones de tesorería. Se recomienda rentabilizar excedentes transitorios para evitar costos de oportunidad por fondos ociosos.
-        </div>
-
-        <div class="recom-item">
-          <strong>2. Actividad y Rotación Operativa:</strong>
-          El período medio de cobro se ubica en <strong>${formatDays(data.ratios?.dias_cobro?.periodoActual ?? data.ratios?.periodo_promedio_cobro?.periodoActual)}</strong> y los días de inventario en <strong>${formatDays(data.ratios?.dias_inventario?.periodoActual)}</strong>. Se aconseja blindar los términos de crédito comercial con clientes clave y acelerar la rotación de existencias para reducir el ciclo de conversión de efectivo.
-        </div>
-
-        <div class="recom-item">
-          <strong>3. Estructura Patrimonial y Endeudamiento:</strong>
-          El nivel de endeudamiento del <strong>${formatPercent(data.ratios?.razon_endeudamiento?.periodoActual ?? data.ratios?.endeudamiento_total?.periodoActual)}</strong> evidencia una adecuada capitalización y moderado riesgo de crédito. La cobertura de intereses en <strong>${formatNumber(data.ratios?.cobertura_intereses?.periodoActual)} veces</strong> garantiza total tranquilidad ante acreedores.
-        </div>
-
-        <div class="recom-item">
-          <strong>4. Punto de Equilibrio y Margen de Seguridad:</strong>
-          Con un punto de equilibrio en ventas de <strong>$ ${formatNumber(data.breakEven?.periodoActual?.puntoEquilibrioVentas)}</strong> y un margen de seguridad del <strong>${formatPercent(msPctAct)}</strong>, la operación posee una robusta barrera de absorción ante caídas imprevistas de demanda antes de entrar en zona de pérdidas.
-        </div>
-
-        <div class="recom-item">
-          <strong>5. Rentabilidad y Sistema DuPont:</strong>
-          El rendimiento sobre el patrimonio (ROE) alcanza <strong>${formatPercent(roeAct)}</strong>. El análisis factorial demuestra que el motor central de creación de valor es la expansión del margen neto y la productividad en ventas de los activos, manteniendo un multiplicador de capital disciplinado.
-        </div>
-
-        <div class="recom-item">
-          <strong>6. Grados de Apalancamiento (GAO, GAF, GAT):</strong>
-          El Apalancamiento Operativo (GAO: <strong>${formatNumber(gaoAct)}</strong>) y Financiero (GAF: <strong>${formatNumber(gafAct)}</strong>) consolidan un Apalancamiento Total (GAT: <strong>${formatNumber(gatAct)}</strong>). Esto indica una operación balanceada que multiplica favorablemente el crecimiento de las ventas en el resultado neto sin exponer a la firma a una volatilidad excesiva.
-        </div>
-
-        <div class="recom-item">
-          <strong>7. Estado de Origen y Aplicación de Fondos (EAF):</strong>
-          El balance entre fuentes y aplicaciones por <strong>$ ${formatNumber(data.eaf?.totalOrigen)}</strong> demuestra una disciplina en el flujo de fondos, donde la generación operativa y el financiamiento estructural han sido aplicados efectivamente a fortalecer la posición de liquidez y activos productivos.
-        </div>
-
-        <div class="recom-item">
-          <strong>8. Flujo de Efectivo (EFE - Calidad de la Generación Operativa):</strong>
-          El Flujo Neto de Actividades de Operación se sitúa en <strong>$ ${formatNumber(efeData?.metodoIndirecto?.totalOperacion)}</strong>, confirmando ${(efeData?.metodoIndirecto?.totalOperacion ?? 0) >= 0 ? 'una sólida capacidad de conversión de la utilidad contable en dinero líquido real para autofinanciar la actividad productiva' : 'una presión transitoria de capital de trabajo que requiere acelerar cobranzas y optimizar rotación de inventarios'}. La variación neta del efectivo en el período fue de <strong>$ ${formatNumber(efeData?.resumen?.aumentoNetoEfectivo)}</strong>, consolidando un saldo final de tesorería de <strong>$ ${formatNumber(efeData?.resumen?.efectivoFinalPeriodo)}</strong>.
-        </div>
-
-        <div class="recom-item">
-          <strong>9. Planeación y Presupuestos Maestros (Control Trimestral de Caja y Compras):</strong>
-          El presupuesto maestro proyecta ventas anuales por <strong>$ ${formatNumber(budgetData?.totalesAnuales?.ventasTotales)}</strong> y compras requeridas de abastecimiento por <strong>$ ${formatNumber(budgetData?.totalesAnuales?.comprasTotales)}</strong>. La proyección de flujo de tesorería a 4 trimestres anticipa un saldo final de caja de <strong>$ ${formatNumber(budgetData?.totalesAnuales?.saldoFinalProyectado)}</strong>, asegurando ${(budgetData?.presupuestoCaja?.some((c: any) => c.financiamientoRequerido > 0)) ? 'la conveniencia de gestionar líneas de crédito revolventes preventivas para cubrir los trimestres con requerimiento de caja mínima' : 'un flujo de caja solvente que supera holgadamente el saldo mínimo de seguridad en cada trimestre sin requerir préstamos de urgencia'}.
-        </div>
-
-        <div class="recom-item" style="margin-bottom:0;">
-          <strong>10. Estados Financieros Proforma y Financiamiento Externo Requerido (FER):</strong>
-          Bajo una tasa de crecimiento proyectada en ventas del <strong>${proformaData.tasaCrecimientoVentas}%</strong> y retención de utilidades del <strong>${proformaData.tasaRetencionUtilidadesPct}%</strong>, los activos totales requeridos ascienden a <strong>$ ${formatNumber(proformaData.balanceGeneralProforma.totalActivoProforma)}</strong>. El cálculo del FER arroja <strong>$ ${formatNumber(proformaData.analisisFER.fondosExternosRequeridos)}</strong>: ${proformaData.analisisFER.requiereFinanciamiento ? 'Se confirma un déficit de fondeo que exigirá activar las palancas financieras recomendadas (negociación con proveedores, retención de utilidades o deuda estructurada de largo plazo).' : 'La empresa genera suficientes recursos propios retenidos para autofinanciar el 100% de la expansión de activos sin incurrir en nueva deuda bancaria.'}
-        </div>
+        <p><strong>Variación del ROE por factor DuPont</strong></p>
+        <p>${describeDupont(data.ratios)}</p>
       </div>
     </body>
     </html>
   `;
+  return html.replace(/\$(?=\s*[−+-]?\d)/g, data.currency ? currency + ' ' : '');
+
 }
 
 /**
- * Generates and triggers download of a corporate Microsoft Word (.doc) document
+ * Generates and triggers download of a corporate Microsoft Word (.docx) document
  */
-export function exportToWord(data: ExportDataPayload) {
-  const html = generateFinancialReportHTML(data);
-  const blob = new Blob(['\ufeff' + html], { type: 'application/msword' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `Informe_Financiero_Integral_${new Date().toISOString().slice(0, 10)}.doc`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+export async function exportToWord(data: ExportDataPayload) {
+  const { Document, Packer, Paragraph, Table, TableCell, TableRow, HeadingLevel, WidthType } = await import('docx');
+  const { body } = new DOMParser().parseFromString(generateFinancialReportHTML(data), 'text/html');
+  type WordBlock = InstanceType<typeof Paragraph> | InstanceType<typeof Table>;
+  function convert(element: Element): WordBlock[] {
+    if (element instanceof HTMLTableElement) {
+      const rows = Array.from(element.rows).map((row) => new TableRow({
+        tableHeader: row.parentElement?.tagName === 'THEAD',
+        children: Array.from(row.cells).map((cell) => new TableCell({
+          columnSpan: cell.colSpan,
+          children: [new Paragraph(cell.textContent?.trim() ?? '')],
+        })),
+      }));
+      return rows.length ? [new Table({ rows, width: { size: 100, type: WidthType.PERCENTAGE } })] : [];
+    }
+    const text = element.textContent?.trim();
+    if (!text) return [];
+    if (element.classList.contains('header-title')) return [new Paragraph({ text, heading: HeadingLevel.TITLE })];
+    if (element.tagName === 'H2') return [new Paragraph({ text, heading: HeadingLevel.HEADING_1, keepNext: true })];
+    if (element.tagName === 'H3') return [new Paragraph({ text, heading: HeadingLevel.HEADING_2, keepNext: true })];
+    if (element.classList.contains('recom-box')) return Array.from(element.children).flatMap(convert);
+    return [new Paragraph({ text })];
+  }
+  const documentFile = new Document({ sections: [{ children: Array.from(body.children).flatMap(convert) }] });
+  const url = URL.createObjectURL(await Packer.toBlob(documentFile));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'Informe_Financiero_Integral.docx';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /**
@@ -1689,6 +1674,8 @@ export function exportToWord(data: ExportDataPayload) {
 export function exportToPDF(data: ExportDataPayload) {
   const html = generateFinancialReportHTML(data);
   const printIframe = document.createElement('iframe');
+  printIframe.title = 'Vista de impresión del informe';
+  printIframe.sandbox.add('allow-same-origin', 'allow-modals');
   printIframe.style.position = 'fixed';
   printIframe.style.right = '0';
   printIframe.style.bottom = '0';
@@ -1713,6 +1700,6 @@ export function exportToPDF(data: ExportDataPayload) {
     printIframe.contentWindow?.print();
     setTimeout(() => {
       document.body.removeChild(printIframe);
-    }, 2000);
+    }, 4000);
   }, 400);
 }

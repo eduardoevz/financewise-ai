@@ -36,9 +36,7 @@ export default function LegalPage() {
                            Entendemos la naturaleza sensible de los datos financieros. En FinanceWise AI, hemos implementado medidas de seguridad de vanguardia para garantizar que tu información esté siempre protegida.
                         </p>
                          <ul className="list-disc pl-6 space-y-2">
-                            <li><strong>Encriptación de Datos:</strong> Toda la información, tanto en tránsito como en reposo, se encuentra encriptada utilizando los protocolos de seguridad más robustos del mercado.</li>
-                            <li><strong>Acceso Restringido:</strong> Solo tú tienes acceso a tus datos. Nuestro personal no puede ver, acceder ni compartir tu información financiera bajo ninguna circunstancia. El acceso se gestiona a través de una autenticación segura.</li>
-                            <li><strong>No Compartimos tus Datos:</strong> Nunca venderemos, alquilaremos ni compartiremos tus datos financieros con terceros para fines de marketing o cualquier otro propósito no relacionado con la prestación de nuestros servicios.</li>
+                            <li><strong>Acceso y almacenamiento:</strong> Firebase Authentication gestiona el inicio de sesión. Firestore almacena los estados financieros y reportes. Las reglas de la aplicación restringen a cada usuario el acceso a sus propios documentos.</li>
                         </ul>
                     </CardContent>
                 </Card>
@@ -52,11 +50,12 @@ export default function LegalPage() {
                            Nuestros modelos de inteligencia artificial se utilizan exclusivamente para procesar los datos que tú nos proporcionas y generar los análisis financieros solicitados.
                         </p>
                          <ul className="list-disc pl-6 space-y-2">
-                            <li><strong>Datos Anónimos para Entrenamiento:</strong> Los datos utilizados por los modelos de IA no se utilizan para re-entrenar modelos públicos. Tu información financiera no contribuye a los conocimientos de modelos de IA de terceros.</li>
-                             <li><strong>Confidencialidad del Proceso:</strong> La interacción entre tus datos y nuestros modelos de IA ocurre en un entorno seguro y aislado. Los resultados se generan y se te entregan directamente a ti, sin intermediarios.</li>
+                            <li><strong>Diagnóstico:</strong> Si lo solicitas, la aplicación envía a Google Gemini las cuentas, las cifras y los indicadores calculados del reporte seleccionado.</li>
+                            <li><strong>Extracción por foto:</strong> Si la solicitas, la aplicación envía a Gemini la imagen seleccionada. Puedes revisar y corregir las cuentas extraídas antes de guardarlas.</li>
+                            <li><strong>Análisis y exportación:</strong> Puedes calcular y exportar sin solicitar un diagnóstico de Gemini.</li>
                         </ul>
                          <p>
-                            Tu confianza es la base de nuestro servicio. Estamos comprometidos a mantener los más altos estándares de privacidad y seguridad para que puedas utilizar nuestra plataforma con total tranquilidad. Si tienes alguna pregunta sobre nuestras políticas, no dudes en contactarnos.
+                            Revisa el documento antes de enviarlo y retira los datos innecesarios para el análisis.
                         </p>
                     </CardContent>
                 </Card>

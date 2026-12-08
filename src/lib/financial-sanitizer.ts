@@ -91,3 +91,25 @@ export const safePct = (numerator: number | null | undefined, denominator: numbe
   if (ratio === null) return fallback;
   return ratio * 100;
 };
+
+/** Returns undefined for a blank amount and NaN for an invalid entered amount. */
+export function readFinancialAmount(value: unknown): number | undefined {
+  if (value == null || (typeof value === 'string' && !value.trim())) return undefined;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : NaN;
+  if (typeof value !== 'string') return NaN;
+
+  const numeric = value.trim().replace(/(?:C\$|R\$|S\/|\b(?:USD|EUR|COP|MXN|CLP|ARS|PEN|BOB|UYU|PYG|CRC|GTQ|HNL|NIO|DOP|BS)\b|[$€£¥\s])/gi, '');
+  if (!/^(?:[+-]?[\d.,]+|[\d.,]+-|\([\d.,]+\))$/.test(numeric) || !/\d/.test(numeric)) return NaN;
+  const separators: string[] = numeric.match(/[.,]/g) ?? [];
+  if (separators.length && /[.,]{2}|[.,](?:[-)]|$)/.test(numeric)) return NaN;
+  if (separators.length > 1) {
+    const groups = numeric.replace(/[()+-]/g, '').split(/[.,]/);
+    const mixed = separators.includes('.') && separators.includes(',');
+    const grouped = mixed ? groups.slice(1, -1) : groups.slice(1);
+    if (grouped.some((group) => group.length !== 3) ||
+        (mixed && new Set(separators.slice(0, -1)).size !== 1) ||
+        (mixed && separators[separators.length - 2] === separators[separators.length - 1])) return NaN;
+  }
+  const cleaned = numeric.replace(/^([+-]?\d{1,3})(\.\d{3}){2,}$/, (grouped) => grouped.replace(/\./g, ''));
+  return sanitizeFinancialNumber(cleaned);
+}

@@ -156,6 +156,9 @@ export async function saveFinancialData(
         titulo?: string;
         origen?: string;
         empresa?: string;
+        moneda?: string;
+        periodoActual?: string;
+        periodoAnterior?: string;
     }
 ): Promise<string> {
     const cleanFinancialData = JSON.parse(JSON.stringify(financialData));
@@ -164,6 +167,9 @@ export async function saveFinancialData(
             titulo: metadata?.titulo || 'Reporte Financiero Corporativo',
             origen: metadata?.origen || 'carga',
             empresa: metadata?.empresa || 'Empresa',
+            moneda: metadata?.moneda || '',
+            periodoActual: metadata?.periodoActual || '',
+            periodoAnterior: metadata?.periodoAnterior || '',
             userId: userId,
             fechaCreacion: serverTimestamp(),
             versionEstructura: '2.0-modular',
@@ -192,8 +198,13 @@ export async function updateReportWithAnalysis(userId: string, reportId: string,
     const sanitizedData = JSON.parse(JSON.stringify(analysisData));
     const sanitizedModular = JSON.parse(JSON.stringify(modularPayload));
 
+    const { metadatos, ...sections } = sanitizedModular;
+    const metadataUpdates = Object.fromEntries(
+        Object.entries(metadatos).filter(([key]) => key !== 'titulo').map(([key, value]) => ['metadatos.' + key, value])
+    );
     await updateDoc(reportRef, {
-        ...sanitizedModular,
+        ...sections,
+        ...metadataUpdates,
         // Compatibilidad retroactiva completa para que ninguna vista previa o consulta antigua falle
         ...sanitizedData,
         fechaAnalisis: serverTimestamp(),

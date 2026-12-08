@@ -1,4 +1,3 @@
-'use server';
 /**
  * @fileOverview A flow for extracting financial data from an image using a multimodal AI model.
  */
@@ -9,7 +8,7 @@ import { z } from 'zod';
 const AccountSchema = z.object({
   name: z.string().describe('El nombre de la cuenta financiera.'),
   periodoActual: z.number().describe('El monto numérico para el periodo o columna más reciente. Si solo hay un periodo, usa este campo.'),
-  periodoAnterior: z.number().describe('El monto numérico para el periodo o columna anterior/antiguo. Si no existe, devuelve 0.'),
+  periodoAnterior: z.number().nullable().describe('El monto numérico para el periodo o columna anterior/antiguo. Si no existe, devuelve null.'),
 });
 
 const ExtractedDataSchema = z.object({
@@ -41,9 +40,9 @@ const prompt = ai.definePrompt({
 Debes identificar a qué sección pertenece cada cuenta. La imagen puede contener uno o dos periodos (columnas de montos).
 
 - Si hay dos periodos, extrae ambos. El más reciente es 'periodoActual' y el más antiguo es 'periodoAnterior'.
-- Si solo hay un periodo, extrae sus valores en el campo 'periodoActual' y asigna 0 al campo 'periodoAnterior'.
+- Si solo hay un periodo, extrae sus valores en el campo 'periodoActual' y asigna null al campo 'periodoAnterior'.
 - Ignora los subtotales y totales, solo extrae las cuentas individuales.
-- Si una cuenta no tiene un valor claro, puedes omitirla. Sé lo más preciso posible.
+- Omite las cuentas sin un valor claro. Conserva los valores cero cuando están escritos. Sé lo más preciso posible.
 
 Imagen del documento: {{media url=photoDataUri}}`,
 });

@@ -1,6 +1,6 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
+import { getAuth, connectAuthEmulator } from 'firebase/auth';
+import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || "AIzaSyAA2gQwZhdT3Zk-l9H_5V9SHBwnxKEVV0o",
@@ -16,5 +16,14 @@ const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 
 const auth = getAuth(app);
 const db = getFirestore(app);
+
+if (process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === '1' && firebaseConfig.projectId.startsWith('demo-')) {
+  const emulatorState = globalThis as typeof globalThis & { financeWiseEmulators?: boolean };
+  if (!emulatorState.financeWiseEmulators) {
+    connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+    connectFirestoreEmulator(db, '127.0.0.1', 8080);
+    emulatorState.financeWiseEmulators = true;
+  }
+}
 
 export { app, auth, db };

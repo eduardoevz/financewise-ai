@@ -1,4 +1,3 @@
-'use server';
 
 /**
  * @fileOverview A flow for generating structured financial reports with fallback resilience.
@@ -236,7 +235,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /**
  * Generates an intelligent, deterministic financial analysis when AI endpoints are temporarily unavailable (e.g. 503 Service Unavailable)
  */
-function generateDeterministicFallback(input: GenerateFinancialReportInput): GenerateFinancialReportOutput {
+export function generateDeterministicFallback(input: GenerateFinancialReportInput): GenerateFinancialReportOutput {
   const { ratios, breakEven, leverage, financialData, eaf, efe } = input;
   const crossResult = crossFinancialAnalysis({ financialData, ratios, breakEven, leverage, eaf, efe });
 
@@ -703,7 +702,6 @@ const generateFinancialReportFlow = ai.defineFlow(
       }
     }
 
-    console.warn('AI models temporarily unavailable. Generating resilient structured fallback analysis.');
-    return generateDeterministicFallback({ financialData, ratios, breakEven, leverage, eaf, efe });
+    throw new Error('Gemini no est? disponible en este momento.');
   }
 );

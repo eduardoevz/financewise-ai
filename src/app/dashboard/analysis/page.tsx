@@ -22,8 +22,9 @@
 // ============================================================================
 
 import { useEffect, useState, useMemo, useCallback, Suspense } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { generateFinancialReport, type GenerateFinancialReportOutput } from '@/ai/flows/generate-financial-report';
+import type { GenerateFinancialReportOutput } from '@/ai/flows/generate-financial-report';
 import { LoadingSpinner } from '@/components/loading-spinner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -57,23 +58,25 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { RatioCard } from './_components/ratio-card';
-import { StructuredAIInsights } from './_components/structured-ai-insights';
-import { DupontWaterfallChart } from './_components/dupont-waterfall-chart';
-import { BalanceStructureChart } from './_components/balance-structure-chart';
-import { BreakEvenChart } from './_components/break-even-chart';
-import { EFECashFlowTab } from './_components/efe-cash-flow-tab';
-import { BudgetPlanningTab } from './_components/budget-planning-tab';
-import { ProformaStatementsTab } from './_components/proforma-statements-tab';
-import { PersonalBudgetTab } from './_components/personal-budget-tab';
-import { InventoryControlTab } from './_components/inventory-control-tab';
-import { CrossSynthesisTab } from './_components/cross-synthesis-tab';
+const StructuredAIInsights = dynamic(() => import('./_components/structured-ai-insights').then((module) => module.StructuredAIInsights), { loading: () => <LoadingSpinner /> });
+const DupontWaterfallChart = dynamic(() => import('./_components/dupont-waterfall-chart').then((module) => module.DupontWaterfallChart), { loading: () => <LoadingSpinner /> });
+const BalanceStructureChart = dynamic(() => import('./_components/balance-structure-chart').then((module) => module.BalanceStructureChart), { loading: () => <LoadingSpinner /> });
+const BreakEvenChart = dynamic(() => import('./_components/break-even-chart').then((module) => module.BreakEvenChart), { loading: () => <LoadingSpinner /> });
+const EFECashFlowTab = dynamic(() => import('./_components/efe-cash-flow-tab').then((module) => module.EFECashFlowTab), { loading: () => <LoadingSpinner /> });
+const BudgetPlanningTab = dynamic(() => import('./_components/budget-planning-tab').then((module) => module.BudgetPlanningTab), { loading: () => <LoadingSpinner /> });
+const ProformaStatementsTab = dynamic(() => import('./_components/proforma-statements-tab').then((module) => module.ProformaStatementsTab), { loading: () => <LoadingSpinner /> });
+const PersonalBudgetTab = dynamic(() => import('./_components/personal-budget-tab').then((module) => module.PersonalBudgetTab), { loading: () => <LoadingSpinner /> });
+const InventoryControlTab = dynamic(() => import('./_components/inventory-control-tab').then((module) => module.InventoryControlTab), { loading: () => <LoadingSpinner /> });
+const CrossSynthesisTab = dynamic(() => import('./_components/cross-synthesis-tab').then((module) => module.CrossSynthesisTab), { loading: () => <LoadingSpinner /> });
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { exportToExcel, exportToWord, exportToPDF } from '@/lib/financial-export-utils';
+import { requestDiagnosis } from '@/ai/requests';
+import { emptyReportMetadata, reportMetadataSchema } from '@/lib/report-metadata';
+import type { ExportDataPayload } from '@/lib/financial-export-utils';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -99,7 +102,8 @@ import {
   type CrossFinancialAnalysisResult,
 } from '@/lib/finance-calculations';
 
-type FullAnalysisResult = GenerateFinancialReportOutput & {
+type FullAnalysisResult = {
+  analysis?: GenerateFinancialReportOutput['analysis'];
   ratios: any;
   verticalHorizontal: any;
   breakEven: any;
@@ -251,6 +255,9 @@ function AnalysisCore() {
 
   const [activeTab, setActiveTab] = useState<string>('ratios');
   const [analysisResult, setAnalysisResult] = useState<FullAnalysisResult | null>(null);
+  const [reportMetadata, setReportMetadata] = useState(emptyReportMetadata);
+  const [loadedReportId, setLoadedReportId] = useState<string | null>(null);
+  const [diagnosisStatus, setDiagnosisStatus] = useState<'idle' | 'pending' | 'error'>('idle');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -360,69 +367,29 @@ function AnalysisCore() {
           efe,
         });
 
-        const existingAnalysis = financialDataFromDb.analysis;
-        const hasValidStructuredAnalysis =
-          existingAnalysis &&
-          typeof existingAnalysis === 'object' &&
-          Array.isArray(existingAnalysis.liquidity?.insights) &&
-          existingAnalysis.liquidity.insights.length > 0 &&
-          Array.isArray(existingAnalysis.dupont?.insights) &&
-          existingAnalysis.dupont.insights.length > 0;
-
-        if (hasValidStructuredAnalysis) {
-          existingAnalysis.crossAnalysis = crossAnalysis;
-          const fullResult: FullAnalysisResult = {
-            analysis: existingAnalysis,
-            ratios,
-            verticalHorizontal,
-            breakEven,
-            leverage,
-            // Siempre los valores recien calculados: los guardados pueden venir de una
-            // version anterior del motor (ej. un EAF que no cuadraba).
-            eaf,
-            efe,
-            crossAnalysis,
-            financialData,
-            auditReport,
-          };
-          setAnalysisResult(fullResult);
-          // Organizar y actualizar en Firestore con la estructura modular por módulo
-          if (!financialDataFromDb.modulos) {
-            updateReportWithAnalysis(user.uid, activeReportId, fullResult).catch((err) => {
-              console.warn('Auto-organización modular en Firestore:', err);
-            });
-          }
-        } else {
-          const aiInput = {
-            financialData,
-            ratios,
-            breakEven,
-            leverage,
-            eaf,
-            efe,
-          };
-
-          const result = await generateFinancialReport(aiInput);
-          if (result.analysis && !result.analysis.crossAnalysis) {
-            result.analysis.crossAnalysis = crossAnalysis;
-          }
-
-          const fullResult: FullAnalysisResult = {
-            analysis: result.analysis,
-            ratios,
-            verticalHorizontal,
-            breakEven,
-            leverage,
-            eaf,
-            efe,
-            crossAnalysis,
-            financialData,
-            auditReport,
-          };
-
-          await updateReportWithAnalysis(user.uid, activeReportId, fullResult);
-          setAnalysisResult(fullResult);
+        const parsedMetadata = reportMetadataSchema.safeParse({ ...emptyReportMetadata, ...financialDataFromDb.metadatos });
+        setReportMetadata(parsedMetadata.success ? parsedMetadata.data : emptyReportMetadata);
+        setLoadedReportId(activeReportId);
+        setDiagnosisStatus('idle');
+        const fullResult: FullAnalysisResult = {
+          analysis: financialDataFromDb.analysis ?? undefined,
+          ratios,
+          verticalHorizontal,
+          breakEven,
+          leverage,
+          eaf,
+          efe,
+          crossAnalysis,
+          financialData,
+          auditReport,
+        };
+        setAnalysisResult(fullResult);
+        if (!financialDataFromDb.modulos) {
+          updateReportWithAnalysis(user.uid, activeReportId, fullResult).catch((err) => {
+            console.warn('No se pudieron guardar los cálculos:', err);
+          });
         }
+
         // Auto-detect unit price if present in income statement accounts
         const findPriceInAccounts = (accounts: any[]) => {
           if (!accounts || !Array.isArray(accounts)) return null;
@@ -712,9 +679,30 @@ function AnalysisCore() {
     return calculateProformaStatements(analysisResult?.financialData, 10, 100, false);
   }, [analysisResult]);
 
-  const exportPayload = useMemo(() => {
+  const runDiagnosis = async () => {
+    if (!user || !analysisResult || !loadedReportId || diagnosisStatus === 'pending') return;
+    setDiagnosisStatus('pending');
+    try {
+      const result = await requestDiagnosis(await user.getIdToken(), loadedReportId);
+      const analysis = { ...result.analysis, crossAnalysis: analysisResult.crossAnalysis };
+      const nextResult = { ...analysisResult, analysis };
+      await updateReportWithAnalysis(user.uid, loadedReportId, nextResult);
+      setAnalysisResult(nextResult);
+      setDiagnosisStatus('idle');
+      toast({ title: 'Diagnóstico guardado' });
+    } catch (failure) {
+      setDiagnosisStatus('error');
+      toast({ variant: 'destructive', title: 'No se pudo generar el diagnóstico',
+        description: failure instanceof Error ? failure.message : undefined });
+    }
+  };
+
+  const exportPayload = useMemo<ExportDataPayload>(() => {
     return {
-      companyName: 'Empresa Analizada',
+      companyName: reportMetadata.empresa || undefined,
+      currency: reportMetadata.moneda || undefined,
+      currentPeriod: reportMetadata.periodoActual || undefined,
+      previousPeriod: reportMetadata.periodoAnterior || undefined,
       reportDate: new Date().toLocaleDateString('es-ES', { year: 'numeric', month: 'long', day: 'numeric' }),
       ratios: analysisResult?.ratios,
       verticalHorizontal: vhData || { balanceSheet: [], incomeStatement: [] },
@@ -729,7 +717,7 @@ function AnalysisCore() {
       financialData: analysisResult?.financialData,
       analysisAI: analysisData,
     };
-  }, [analysisResult, vhData, beData, breakEvenUnits, levData, eafData, efeData, efeDetailed, budgetPlanningData, proformaData, analysisData]);
+  }, [reportMetadata, analysisResult, vhData, beData, breakEvenUnits, levData, eafData, efeData, efeDetailed, budgetPlanningData, proformaData, analysisData]);
 
   if (loading || authLoading) {
     return (
@@ -802,7 +790,8 @@ function AnalysisCore() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-64 p-2 rounded-2xl shadow-xl border border-border bg-card">
                 <DropdownMenuItem
-                  onClick={() => {
+                  onClick={async () => {
+                    const { exportToExcel } = await import('@/lib/financial-export-utils');
                     exportToExcel(exportPayload);
                     toast({
                       title: 'Excel generado',
@@ -818,8 +807,9 @@ function AnalysisCore() {
                   </div>
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => {
-                    exportToWord(exportPayload);
+                  onClick={async () => {
+                    const { exportToWord } = await import('@/lib/financial-export-utils');
+                    await exportToWord(exportPayload);
                     toast({
                       title: 'Word generado',
                       description: 'Se descargo el informe corporativo (.docx) con los 11 modulos y conclusiones.',
@@ -834,7 +824,8 @@ function AnalysisCore() {
                   </div>
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => {
+                  onClick={async () => {
+                    const { exportToPDF } = await import('@/lib/financial-export-utils');
                     toast({
                       title: 'Preparando PDF',
                       description: 'Abriendo vista de impresion con el informe de los 11 modulos y dictamen.',
@@ -859,6 +850,20 @@ function AnalysisCore() {
             </Button>
           </div>
         </header>
+
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
+          <div>
+            <p className="font-semibold">{reportMetadata.empresa || 'Empresa analizada'}</p>
+            <p className="text-sm text-muted-foreground">
+              {reportMetadata.periodoAnterior || 'Período anterior'} · {reportMetadata.periodoActual || 'Período actual'}
+              {reportMetadata.moneda ? ' · ' + reportMetadata.moneda : ''}
+            </p>
+            <p className="mt-2 text-sm text-muted-foreground">Al solicitar el diagnóstico, se envían a Gemini las cuentas, cifras e indicadores de este reporte.</p>
+          </div>
+          <Button onClick={runDiagnosis} disabled={diagnosisStatus === 'pending'}>
+            {diagnosisStatus === 'pending' ? 'Generando diagnóstico…' : diagnosisStatus === 'error' ? 'Reintentar diagnóstico' : 'Generar diagnóstico con IA'}
+          </Button>
+        </section>
 
         {/* Layout en 2 Columnas: Sidebar Lateral Izquierdo + Panel Principal Derecho */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">

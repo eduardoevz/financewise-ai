@@ -12,6 +12,7 @@
  * - Efecto Apalancamiento: Si la deuda con bancos ayudo o afecto el resultado final.
  */
 
+import { compareDupont, describeDupont } from '@/lib/dupont-variation';
 import React, { useMemo, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -22,6 +23,17 @@ interface DupontWaterfallChartProps {
 }
 
 export function DupontWaterfallChart({ ratios }: DupontWaterfallChartProps) {
+  const comparison = compareDupont(ratios);
+  if (!comparison) {
+    return <Card className="p-5"><p>{describeDupont(ratios)}</p></Card>;
+  }
+  return <AvailableWaterfall comparison={comparison} description={describeDupont(ratios)} />;
+}
+
+function AvailableWaterfall({ comparison, description }: {
+  comparison: NonNullable<ReturnType<typeof compareDupont>>;
+  description: string;
+}) {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
   const {
@@ -33,30 +45,14 @@ export function DupontWaterfallChart({ ratios }: DupontWaterfallChartProps) {
     efectoApalancamiento,
     steps,
     maxVal,
+    minVal,
     yTicks,
   } = useMemo(() => {
-    const rAnt: number = Number(ratios?.dupont_roe?.periodoAnterior ?? ratios?.rentabilidad_patrimonio_roe?.periodoAnterior ?? 0.1269);
-    const rAct: number = Number(ratios?.dupont_roe?.periodoActual ?? ratios?.rentabilidad_patrimonio_roe?.periodoActual ?? 0.1838);
-
-    const mAnt: number = Number(ratios?.dupont_margen_neta?.periodoAnterior ?? ratios?.margen_utilidad_neta?.periodoAnterior ?? 0.088);
-    const mAct: number = Number(ratios?.dupont_margen_neta?.periodoActual ?? ratios?.margen_utilidad_neta?.periodoActual ?? 0.120);
-
-    const rotAnt: number = Number(ratios?.dupont_rotacion_activos?.periodoAnterior ?? ratios?.rotacion_activos_totales?.periodoAnterior ?? 0.85);
-    const rotAct: number = Number(ratios?.dupont_rotacion_activos?.periodoActual ?? ratios?.rotacion_activos_totales?.periodoActual ?? 0.95);
-
-    const apalAnt: number = Number(ratios?.dupont_apalancamiento?.periodoAnterior ?? 1.70);
-    const apalAct: number = Number(ratios?.dupont_apalancamiento?.periodoActual ?? 1.61);
-
-    // Sequential Decomposition Order (Margen Neto -> Rotación de Activos -> Multiplicador de Capital)
-    const effMargen = (mAct - mAnt) * rotAnt * apalAnt;
-    const effRotacion = mAct * (rotAct - rotAnt) * apalAnt;
-    const effApalancamiento = mAct * rotAct * (apalAct - apalAnt);
-
-    const rAntPct = rAnt * 100;
-    const rActPct = rAct * 100;
-    const effMargenPct = effMargen * 100;
-    const effRotacionPct = effRotacion * 100;
-    const effApalancamientoPct = effApalancamiento * 100;
+    const rAntPct = comparison.previous * 100;
+    const rActPct = comparison.current * 100;
+    const effMargenPct = comparison.margin * 100;
+    const effRotacionPct = comparison.turnover * 100;
+    const effApalancamientoPct = comparison.leverage * 100;
     const dRoe = rActPct - rAntPct;
 
     // Step calculations
@@ -138,11 +134,13 @@ export function DupontWaterfallChart({ ratios }: DupontWaterfallChartProps) {
 
     const allSteps = [s0, s1, s2, s3, s4];
     const highestVal = Math.max(rAntPct, rActPct, endMargen, endRot, endApal, 20);
-    const tickStep = highestVal > 30 ? 10 : 6;
+    const lowestVal = Math.min(rAntPct, rActPct, endMargen, endRot, endApal, 0);
+    const tickStep = Math.max(6, Math.ceil((highestVal - lowestVal) / 6 / 5) * 5);
     const calculatedMax = Math.ceil((highestVal + 3) / tickStep) * tickStep;
 
+    const calculatedMin = Math.floor(lowestVal / tickStep) * tickStep;
     const ticks: number[] = [];
-    for (let t = 0; t <= calculatedMax; t += tickStep) {
+    for (let t = calculatedMin; t <= calculatedMax; t += tickStep) {
       ticks.push(t);
     }
 
@@ -155,9 +153,10 @@ export function DupontWaterfallChart({ ratios }: DupontWaterfallChartProps) {
       efectoApalancamiento: effApalancamientoPct,
       steps: allSteps,
       maxVal: calculatedMax,
+      minVal: calculatedMin,
       yTicks: ticks.reverse(), // Top to bottom
     };
-  }, [ratios]);
+  }, [comparison]);
 
   // Chart dimensions
   const svgWidth = 850;
@@ -170,7 +169,7 @@ export function DupontWaterfallChart({ ratios }: DupontWaterfallChartProps) {
   const plotHeight = svgHeight - padTop - padBottom;
 
   const getY = (val: number) => {
-    const ratio = Math.max(0, Math.min(val, maxVal)) / maxVal;
+    const ratio = (val - minVal) / (maxVal - minVal);
     return padTop + plotHeight * (1 - ratio);
   };
 
@@ -195,7 +194,7 @@ export function DupontWaterfallChart({ ratios }: DupontWaterfallChartProps) {
               </Badge>
             </div>
             <CardDescription className="text-xs sm:text-sm text-muted-foreground mt-1">
-              Muestra exactamente cuánto aportó cada uno de los 3 pilares DuPont a la variación interanual del rendimiento sobre el capital.
+              {description}
             </CardDescription>
           </div>
         </div>
@@ -268,8 +267,10 @@ export function DupontWaterfallChart({ ratios }: DupontWaterfallChartProps) {
                 const isHovered = hoveredIdx === i;
 
                 if (isPillar) {
-                  const yTop = getY(step.endVal);
-                  const height = Math.max(getY(0) - yTop, 20);
+                  const zeroY = getY(0);
+                  const endY = getY(step.endVal);
+                  const yTop = Math.min(zeroY, endY);
+                  const height = Math.abs(zeroY - endY);
 
                   return (
                     <g
@@ -295,9 +296,9 @@ export function DupontWaterfallChart({ ratios }: DupontWaterfallChartProps) {
                       {/* Value text inside the pillar */}
                       <text
                         x={x + barWidth / 2}
-                        y={yTop + Math.min(height / 2, 30)}
+                        y={height >= 26 ? yTop + Math.min(height / 2, 30) : yTop - 6}
                         textAnchor="middle"
-                        fill="#ffffff"
+                        fill={height >= 26 ? "#ffffff" : step.color}
                         fontSize="13.5"
                         fontWeight="800"
                         className="pointer-events-none tracking-tight tabular-nums"

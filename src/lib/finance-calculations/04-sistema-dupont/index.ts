@@ -30,6 +30,8 @@
 
 import {
     getAccountValue,
+    findReportedAccount,
+    getReportedNetIncome,
     sumMatchingAccounts,
     getNetRevenue,
     FINANCIAL_ACCOUNT_PATTERNS
@@ -46,7 +48,7 @@ export interface DuPontPeriodResult {
     roa: number | null;
     multiplicadorCapital: number | null;
     roe: number | null;
-    utilidadNeta: number;
+    utilidadNeta: number | null;
     ventas: number;
     activoTotal: number;
     capitalContable: number;
@@ -78,14 +80,12 @@ export const calculateDuPontPeriod = (
     is: FinancialPeriod
 ): DuPontPeriodResult => {
     // 1. Obtencion de cuentas del Estado de Resultados
-    const ventas = Math.abs(
-        getNetRevenue(is) ||
-        getAccountValue(bs, FINANCIAL_ACCOUNT_PATTERNS.ventas)
+    const reportedSales = findReportedAccount(is, FINANCIAL_ACCOUNT_PATTERNS.ventas);
+    const ventas = reportedSales === 0 ? 0 : Math.abs(
+        getNetRevenue(is) || getAccountValue(bs, FINANCIAL_ACCOUNT_PATTERNS.ventas)
     );
 
-    const utilidadNeta = getAccountValue(is, FINANCIAL_ACCOUNT_PATTERNS.utilidadNeta) ||
-        getAccountValue(is, FINANCIAL_ACCOUNT_PATTERNS.utilidadAntesImpuestos) ||
-        getAccountValue(is, FINANCIAL_ACCOUNT_PATTERNS.utilidadOperativa);
+    const utilidadNeta = getReportedNetIncome(is);
 
     // 2. Obtencion de cuentas del Balance General
     const activoCirculante = Math.abs(
@@ -113,19 +113,18 @@ export const calculateDuPontPeriod = (
         getAccountValue(is, FINANCIAL_ACCOUNT_PATTERNS.pasivoTotal)
     ) || (pasivoCirculante + pasivoNoCirculante);
 
-    const capitalContable = Math.abs(
-        getAccountValue(bs, FINANCIAL_ACCOUNT_PATTERNS.capitalContable) ||
-        getAccountValue(is, FINANCIAL_ACCOUNT_PATTERNS.capitalContable)
-    ) || sumMatchingAccounts(bs, FINANCIAL_ACCOUNT_PATTERNS.capitalContableSubaccounts);
+    const capitalContable =
+        findReportedAccount(bs, FINANCIAL_ACCOUNT_PATTERNS.capitalContable) ??
+        findReportedAccount(is, FINANCIAL_ACCOUNT_PATTERNS.capitalContable) ??
+        sumMatchingAccounts(bs, FINANCIAL_ACCOUNT_PATTERNS.capitalContableSubaccounts);
 
-    const activoTotal = Math.abs(
-        getAccountValue(bs, FINANCIAL_ACCOUNT_PATTERNS.activoTotal) ||
-        getAccountValue(is, FINANCIAL_ACCOUNT_PATTERNS.activoTotal)
-    ) || (activoCirculante + activoNoCirculante) || (pasivoTotal + capitalContable);
+    const reportedAssets = findReportedAccount(bs, FINANCIAL_ACCOUNT_PATTERNS.activoTotal) ??
+        findReportedAccount(is, FINANCIAL_ACCOUNT_PATTERNS.activoTotal);
+    const activoTotal = reportedAssets ?? ((activoCirculante + activoNoCirculante) || (pasivoTotal + capitalContable));
 
     const isAvailable = ventas > 0 && activoTotal > 0 && capitalContable > 0;
 
-    if (!isAvailable) {
+    if (!isAvailable || utilidadNeta === undefined) {
         return {
             isAvailable: false,
             margenNeto: null,
@@ -133,7 +132,7 @@ export const calculateDuPontPeriod = (
             roa: null,
             multiplicadorCapital: null,
             roe: null,
-            utilidadNeta: 0,
+            utilidadNeta: utilidadNeta ?? null,
             ventas: 0,
             activoTotal: 0,
             capitalContable: 0,

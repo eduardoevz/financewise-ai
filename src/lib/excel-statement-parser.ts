@@ -1,18 +1,21 @@
-﻿/**
+/**
  * Lector de estados financieros desde Excel.
  * Extrae filas (cuenta, periodo actual, periodo anterior) de cualquier hoja
  * y las clasifica en Balance General o Estado de Resultados.
  */
 import * as XLSX from 'xlsx';
 import { isAccountMatch, FINANCIAL_ACCOUNT_PATTERNS, isStrongBalanceSheetAccount, normalizeAccountText } from './finance-accounts';
-import { sanitizeFinancialNumber } from './financial-sanitizer';
+import { readFinancialAmount } from './financial-sanitizer';
 
-const parseFinancialNumber = sanitizeFinancialNumber;
+function readCell(value: unknown): number | string | undefined {
+  const amount = readFinancialAmount(value);
+  return Number.isNaN(amount) ? String(value) : amount;
+}
 
 export interface ExtractedRow {
   name: string;
-  periodoActual: number;
-  periodoAnterior: number;
+  periodoActual?: number | string;
+  periodoAnterior?: number | string;
 }
 
 /**
@@ -136,13 +139,15 @@ export function extractAllTablesFromSheet(rows: any[][]): ExtractedRow[] {
           ant = localAnterior;
         } else if (localYears.length === 1) {
           act = localYears[0].col;
-          ant = act + 1 < nextNCol ? act + 1 : act - 1;
+          ant = localAnterior ?? -1;
+        } else if (localActual !== undefined) {
+          act = localActual;
         } else {
           act = nCol + 1;
           ant = nCol + 2;
         }
 
-        if (act !== -1 && ant !== -1 && act !== nCol && ant !== nCol && act !== ant && act < maxCols && ant < maxCols) {
+        if (act >= 0 && act !== nCol && ant !== nCol && act !== ant && act < maxCols && ant < maxCols) {
           candidateHeaders.push({ rowIdx: r, nameCol: nCol, actualCol: act, anteriorCol: ant });
         }
       }
@@ -219,11 +224,11 @@ export function extractAllTablesFromSheet(rows: any[][]): ExtractedRow[] {
       // Skip repeated header words
       if (/^(cuenta|descripci|concepto|nombre|partida|rubro|código|codigo)$/i.test(rawName)) continue;
 
-      const actVal = parseFinancialNumber(row[actualCol]);
-      const antVal = parseFinancialNumber(row[anteriorCol]);
+      const actVal = readCell(row[actualCol]);
+      const antVal = anteriorCol < 0 ? undefined : readCell(row[anteriorCol]);
 
       // Filter out pure section titles that have no numbers
-      const isPureCategoryHeader = (actVal === 0 && antVal === 0) &&
+      const isPureCategoryHeader = (actVal === undefined && antVal === undefined) &&
         /^(activo|activos|activo circulante|activo corriente|activo no circulante|activo fijo|pasivo|pasivos|pasivo circulante|pasivo corriente|pasivo no circulante|capital|patrimonio|capital contable|gastos de operaci|gastos operativos|otros ingresos y gastos)$/i.test(rawName);
 
       if (!isPureCategoryHeader) {

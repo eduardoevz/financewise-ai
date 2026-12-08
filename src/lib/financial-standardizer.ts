@@ -1,3 +1,4 @@
+import { findReportedAccount, getReportedNetIncome } from './finance-calculations/shared/helpers';
 /**
  * Standardized Financial Model & Canonical Ingestion Engine
  * Transforms any raw Excel or database financial structure into a canonical, strictly-typed model.
@@ -329,17 +330,12 @@ export function standardizePeriod(
     'otros ingresos y gastos', 'otros ingresos', 'otros gastos', /otros.*ingreso/i, /otros.*gasto/i
   ]);
 
-  let utilidadAntesImpuestos = extractAccountValue(cleanIs, FINANCIAL_ACCOUNT_PATTERNS.utilidadAntesImpuestos);
-  if (utilidadAntesImpuestos === 0 && utilidadOperativa !== 0) {
-    utilidadAntesImpuestos = utilidadOperativa - gastosFinancieros + (otrosIngresosGastos || 0);
-  }
+  const utilidadAntesImpuestos = findReportedAccount(cleanIs, FINANCIAL_ACCOUNT_PATTERNS.utilidadAntesImpuestos) ??
+    (utilidadOperativa - gastosFinancieros + otrosIngresosGastos);
 
   const impuestos = Math.abs(extractAccountValue(cleanIs, FINANCIAL_ACCOUNT_PATTERNS.impuestos));
 
-  let utilidadNeta = extractAccountValue(cleanIs, FINANCIAL_ACCOUNT_PATTERNS.utilidadNeta);
-  if (utilidadNeta === 0 && utilidadAntesImpuestos !== 0) {
-    utilidadNeta = utilidadAntesImpuestos - impuestos;
-  }
+  const utilidadNeta = getReportedNetIncome(cleanIs) ?? 0;
 
   return {
     balanceSheet: {

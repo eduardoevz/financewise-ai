@@ -28,21 +28,19 @@ import { Separator } from '@/components/ui/separator';
 import { useRouter } from 'next/navigation';
 import React from 'react';
 import { useToast } from '@/hooks/use-toast';
-import { slugify } from '@/lib/finance-accounts';
 import { useAuth } from '@/hooks/use-auth';
+import { ReportMetadataFields } from '@/components/report-metadata-fields';
+import { emptyReportMetadata, reportMetadataSchema } from '@/lib/report-metadata';
+import { getReportedNetIncome } from '@/lib/finance-calculations/shared/helpers';
+import { readFinancialAmount } from '@/lib/financial-sanitizer';
+import { financialAmount, toFinancialPeriods } from '@/lib/financial-input';
 import { saveFinancialData } from '@/lib/firebase/firestore';
 
 
 const accountSchema = z.object({
-  name: z.string().min(1, 'El nombre es requerido.'),
-  periodoActual: z.preprocess(
-    (val) => (String(val).trim() === '' ? undefined : Number(String(val).replace(/,/g, ''))),
-    z.number({ invalid_type_error: 'Debe ser un número' }).optional().default(0)
-  ),
-  periodoAnterior: z.preprocess(
-    (val) => (String(val).trim() === '' ? undefined : Number(String(val).replace(/,/g, ''))),
-    z.number({ invalid_type_error: 'Debe ser un número' }).optional().default(0)
-  ),
+  name: z.string().trim().min(1, 'El nombre es requerido.'),
+  periodoActual: financialAmount,
+  periodoAnterior: financialAmount,
 });
 
 const accountGroupSchema = z.array(accountSchema);
@@ -98,15 +96,15 @@ const AccountSection = ({ name, title }: { name: `balanceSheet.${string}` | `inc
               <Controller
                 name={`${name}.${index}.periodoActual`}
                 control={control}
-                render={({ field }) => (
+                render={({ field, fieldState }) => (
                    <Input
                     {...field}
-                    type="number"
-                    step="0.01"
+                    inputMode="decimal"
                     placeholder="0.00"
                     className="text-right"
-                    onChange={(e) => field.onChange(e.target.value === '' ? '' : e.target.valueAsNumber)}
+                    onChange={(e) => field.onChange(e.target.value)}
                     value={field.value ?? ''}
+                    aria-invalid={fieldState.invalid}
                   />
                 )}
               />
@@ -115,15 +113,15 @@ const AccountSection = ({ name, title }: { name: `balanceSheet.${string}` | `inc
               <Controller
                 name={`${name}.${index}.periodoAnterior`}
                 control={control}
-                render={({ field }) => (
+                render={({ field, fieldState }) => (
                    <Input
                     {...field}
-                    type="number"
-                    step="0.01"
+                    inputMode="decimal"
                     placeholder="0.00"
                     className="text-right"
-                    onChange={(e) => field.onChange(e.target.value === '' ? '' : e.target.valueAsNumber)}
+                    onChange={(e) => field.onChange(e.target.value)}
                     value={field.value ?? ''}
+                    aria-invalid={fieldState.invalid}
                   />
                 )}
               />
@@ -137,7 +135,7 @@ const AccountSection = ({ name, title }: { name: `balanceSheet.${string}` | `inc
         ))}
         <TableRow>
             <TableCell colSpan={4}>
-                <Button type="button" variant="outline" size="sm" onClick={() => append({ name: '', periodoActual: 0, periodoAnterior: 0 })}>
+                <Button type="button" variant="outline" size="sm" onClick={() => append({ name: '', periodoActual: '', periodoAnterior: '' })}>
                     <Plus className="mr-2 h-4 w-4" /> Añadir Cuenta
                 </Button>
             </TableCell>
@@ -161,7 +159,7 @@ const BalanceSheetForm = () => {
   const formValues = useWatch({ control, name: 'balanceSheet' });
 
   const sumAmounts = (accounts: { name: string, periodoActual: number, periodoAnterior: number }[] | undefined, period: 'periodoActual' | 'periodoAnterior') => 
-    accounts ? accounts.reduce((acc, curr) => acc + (Number(curr[period]) || 0), 0) : 0;
+    accounts ? accounts.reduce((acc, curr) => acc + (readFinancialAmount(curr[period]) || 0), 0) : 0;
 
   const totalActivoCirculanteA = sumAmounts(formValues.activoCirculante, 'periodoActual');
   const totalActivoCirculanteB = sumAmounts(formValues.activoCirculante, 'periodoAnterior');
@@ -219,7 +217,7 @@ const IncomeStatementForm = () => {
     const formValues = useWatch({ control, name: 'incomeStatement' });
 
     const sumAmounts = (accounts: { name: string, periodoActual: number, periodoAnterior: number }[] | undefined, period: 'periodoActual' | 'periodoAnterior') => 
-      accounts ? accounts.reduce((acc, curr) => acc + (Number(curr[period]) || 0), 0) : 0;
+      accounts ? accounts.reduce((acc, curr) => acc + (readFinancialAmount(curr[period]) || 0), 0) : 0;
 
     const totalIngresosA = sumAmounts(formValues.ingresos, 'periodoActual');
     const totalIngresosB = sumAmounts(formValues.ingresos, 'periodoAnterior');
@@ -264,6 +262,7 @@ const IncomeStatementForm = () => {
 }
 
 export default function ManualUploadPage() {
+  const [reportMetadata, setReportMetadata] = useState(emptyReportMetadata);
   const [loading, setLoading] = useState(false);
   const router = useRouter();
   const { toast } = useToast();
@@ -290,27 +289,21 @@ export default function ManualUploadPage() {
   });
 
   const getFinancialData = (data: FormData) => {
-    const flattenAccounts = (accountGroups: { [key: string]: { name: string, periodoActual: number, periodoAnterior: number }[] }) => {
-        let periodos: { periodoActual: Record<string, number>, periodoAnterior: Record<string, number> } = {
-            periodoActual: {},
-            periodoAnterior: {}
-        };
-        Object.values(accountGroups).forEach(group => {
-            group.forEach(item => {
-                if (item.name) {
-                    const slug = slugify(item.name);
-                    periodos.periodoActual[slug] = item.periodoActual || 0;
-                    periodos.periodoAnterior[slug] = item.periodoAnterior || 0;
-                }
-            });
-        });
-        return periodos;
-    };
-
-    return {
-        balanceSheet: flattenAccounts(data.balanceSheet),
-        incomeStatement: flattenAccounts(data.incomeStatement),
-    };
+    const balanceSheet = toFinancialPeriods(Object.values(data.balanceSheet).flat());
+    const incomeStatement = toFinancialPeriods(Object.values(data.incomeStatement).flat());
+    for (const period of ['periodoActual', 'periodoAnterior'] as const) {
+      const group = (rows: typeof data.incomeStatement.ingresos) => rows
+        .map((row) => readFinancialAmount(row[period]))
+        .filter((value): value is number => value !== undefined && Number.isFinite(value));
+      const sum = (values: number[]) => values.reduce((total, amount) => total + amount, 0);
+      const { ingresos, costoDeVentas, gastosOperativos, otrosIngresosGastos, impuestos } = data.incomeStatement;
+      const revenue = group(ingresos), costs = group(costoDeVentas), taxes = group(impuestos);
+      if (getReportedNetIncome(incomeStatement[period]) === undefined && revenue.length && costs.length && taxes.length) {
+        incomeStatement[period].utilidad_neta = sum(revenue) - Math.abs(sum(costs)) -
+          Math.abs(sum(group(gastosOperativos))) + sum(group(otrosIngresosGastos)) - Math.abs(sum(taxes));
+      }
+    }
+    return { balanceSheet, incomeStatement };
   };
 
   const onSubmit = async (data: FormData) => {
@@ -327,7 +320,7 @@ export default function ManualUploadPage() {
     try {
         const financialData = getFinancialData(data);
         
-        const reportId = await saveFinancialData(user.uid, financialData);
+        const reportId = await saveFinancialData(user.uid, financialData, reportMetadataSchema.parse(reportMetadata));
         
         toast({
             title: "Datos guardados",
@@ -369,7 +362,12 @@ export default function ManualUploadPage() {
           </div>
 
           <FormProvider {...methods}>
-            <form onSubmit={methods.handleSubmit(onSubmit)}>
+            <form onSubmit={methods.handleSubmit(onSubmit, () => toast({
+                variant: 'destructive',
+                title: 'Revisa las cuentas',
+                description: 'Corrige los nombres o importes señalados antes de guardar.',
+              }))}>
+                <ReportMetadataFields value={reportMetadata} onChange={setReportMetadata} />
               <Card>
                 <CardContent className="pt-6">
                   <Tabs defaultValue="balance">

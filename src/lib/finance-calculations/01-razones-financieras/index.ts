@@ -62,6 +62,8 @@
 
 import {
     getAccountValue,
+    findReportedAccount,
+    getReportedNetIncome,
     sumMatchingAccounts,
     getNetRevenue,
     FINANCIAL_ACCOUNT_PATTERNS
@@ -183,26 +185,25 @@ export const calculatePeriodRatios = (
     ) || (pasivoCirculante + pasivoNoCirculante);
 
     // Capital Contable: Dinero aportado por los socios mas las ganancias reinvertidas
-    const capitalContable = Math.abs(
-        getAccountValue(bs, FINANCIAL_ACCOUNT_PATTERNS.capitalContable) ||
-        getAccountValue(is, FINANCIAL_ACCOUNT_PATTERNS.capitalContable)
-    ) || sumMatchingAccounts(bs, FINANCIAL_ACCOUNT_PATTERNS.capitalContableSubaccounts);
+    const capitalContable =
+        findReportedAccount(bs, FINANCIAL_ACCOUNT_PATTERNS.capitalContable) ??
+        findReportedAccount(is, FINANCIAL_ACCOUNT_PATTERNS.capitalContable) ??
+        sumMatchingAccounts(bs, FINANCIAL_ACCOUNT_PATTERNS.capitalContableSubaccounts);
 
     // Activo Total: Todo lo que posee la empresa en total
-    const activoTotal = Math.abs(
-        getAccountValue(bs, FINANCIAL_ACCOUNT_PATTERNS.activoTotal) ||
-        getAccountValue(is, FINANCIAL_ACCOUNT_PATTERNS.activoTotal)
-    ) || (activoCirculante + activoNoCirculante) || (pasivoTotal + capitalContable) ||
-        (Object.values(bs).reduce((sum, v) => sum + (v > 0 ? v : 0), 0) / 2);
+    const reportedAssets = findReportedAccount(bs, FINANCIAL_ACCOUNT_PATTERNS.activoTotal) ??
+        findReportedAccount(is, FINANCIAL_ACCOUNT_PATTERNS.activoTotal);
+    const activoTotal = reportedAssets ?? ((activoCirculante + activoNoCirculante) || (pasivoTotal + capitalContable) ||
+        (Object.values(bs).reduce((sum, v) => sum + (v > 0 ? v : 0), 0) / 2));
 
     // =========================================================================
     // PASO 2. EXTRACCION DE CUENTAS CLAVE DEL ESTADO DE RESULTADOS
     // =========================================================================
 
     // Ventas Netas: Total de dinero facturado por ventas en el anio
-    const ventas = Math.abs(
-        getNetRevenue(is) ||
-        getAccountValue(bs, FINANCIAL_ACCOUNT_PATTERNS.ventas)
+    const reportedSales = findReportedAccount(is, FINANCIAL_ACCOUNT_PATTERNS.ventas);
+    const ventas = reportedSales === 0 ? 0 : Math.abs(
+        getNetRevenue(is) || getAccountValue(bs, FINANCIAL_ACCOUNT_PATTERNS.ventas)
     );
 
     // Costo de Ventas: Cuanto le costo a la empresa comprar o fabricar lo que vendio
@@ -245,8 +246,7 @@ export const calculatePeriodRatios = (
         (utilidadOperativa !== 0 ? utilidadOperativa - gastosFinancieros : 0);
 
     // Utilidad Neta: Ganancia limpia que queda tras pagar costos, gastos e impuestos
-    const utilidadNeta = getAccountValue(is, FINANCIAL_ACCOUNT_PATTERNS.utilidadNeta) ||
-        (utilidadAntesImpuestos !== 0 ? utilidadAntesImpuestos : (utilidadOperativa !== 0 ? utilidadOperativa : 0));
+    const utilidadNeta = getReportedNetIncome(is);
 
     // =========================================================================
     // PASO 3. APLICACION DE FORMULAS: RAZONES DE LIQUIDEZ
@@ -332,17 +332,17 @@ export const calculatePeriodRatios = (
         : null;
 
     // Formula: Margen Neto = Utilidad Neta / Ventas Netas
-    const margen_utilidad_neta = ventas > 0 && utilidadNeta !== 0 
+    const margen_utilidad_neta = ventas > 0 && utilidadNeta !== undefined
         ? utilidadNeta / ventas 
         : null;
 
     // Formula: ROA (Rendimiento sobre Activos) = Utilidad Neta / Activos Totales
-    const rentabilidad_activo_roa = activoTotal > 0 && utilidadNeta !== 0 
+    const rentabilidad_activo_roa = activoTotal > 0 && utilidadNeta !== undefined
         ? utilidadNeta / activoTotal 
         : null;
 
     // Formula: ROE (Rendimiento sobre Patrimonio) = Utilidad Neta / Capital Contable
-    const rentabilidad_patrimonio_roe = capitalContable > 0 && utilidadNeta !== 0 
+    const rentabilidad_patrimonio_roe = capitalContable > 0 && utilidadNeta !== undefined
         ? utilidadNeta / capitalContable 
         : null;
 

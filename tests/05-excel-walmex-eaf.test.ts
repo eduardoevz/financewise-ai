@@ -1,3 +1,4 @@
+import { toFinancialPeriods } from '../src/lib/financial-input';
 /**
  * ============================================================================
  * PRUEBAS: LECTURA DE EXCEL (FORMATO WALMEX) Y CUADRE DEL ESTADO DE ORIGEN Y APLICACION
@@ -114,14 +115,7 @@ describe('LECTURA DE EXCEL: formato Walmex (dos hojas)', () => {
 describe('ESTADO DE ORIGEN Y APLICACION: cuadre con formato Walmex', () => {
     it('incluye todas las cuentas del balance y Total Origen = Total Aplicacion', () => {
         const { balanceRows, incomeRows } = parseWorkbookStatements(buildWorkbook());
-        const toPeriods = (rows: typeof balanceRows) => {
-            const a: Record<string, number> = {};
-            const p: Record<string, number> = {};
-            rows.forEach(r => { const s = slugify(r.name); a[s] = r.periodoActual; p[s] = r.periodoAnterior; });
-            return { periodoActual: a, periodoAnterior: p };
-        };
-
-        const eaf = calculateEAF(toPeriods(balanceRows), toPeriods(incomeRows));
+        const eaf = calculateEAF(toFinancialPeriods(balanceRows), toFinancialPeriods(incomeRows));
         const cuentas = [...eaf.activos, ...eaf.pasivos, ...eaf.capitalContable].map(i => i.cuenta);
 
         for (const slug of [

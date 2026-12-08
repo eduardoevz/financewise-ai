@@ -16,6 +16,13 @@ service cloud.firestore {
         && data.fechaRegistro is timestamp;
     }
 
+    function isValidReportLabels(metadata) {
+      return (!('empresa' in metadata) || (metadata.empresa is string && metadata.empresa.size() <= 160))
+        && (!('moneda' in metadata) || (metadata.moneda is string && metadata.moneda.matches('^([A-Z]{3})?$')))
+        && (!('periodoAnterior' in metadata) || (metadata.periodoAnterior is string && metadata.periodoAnterior.size() <= 32))
+        && (!('periodoActual' in metadata) || (metadata.periodoActual is string && metadata.periodoActual.size() <= 32));
+    }
+
     function isValidNewReport(data, uid) {
       return data.keys().hasOnly([
           'metadatos', 'estadosFinancieros', 'balanceSheet', 'incomeStatement',
@@ -24,6 +31,7 @@ service cloud.firestore {
         && data.userId == uid && data.fechaCreacion == request.time
         && data.metadatos is map && data.metadatos.userId == uid
         && data.metadatos.fechaCreacion == request.time
+        && isValidReportLabels(data.metadatos)
         && data.estadosFinancieros is map
         && data.balanceSheet is map && data.incomeStatement is map;
     }
@@ -37,7 +45,11 @@ service cloud.firestore {
           'fechaAnalisis'
         ])
         && data.fechaAnalisis == request.time
-        && data.metadatos is map && data.estadosFinancieros is map
+        && data.metadatos is map
+        && data.metadatos.diff(resource.data.get('metadatos', {})).affectedKeys().hasOnly([
+          'resumenEjecutivo', 'estado', 'versionEstructura', 'totalModulos'
+        ])
+        && data.estadosFinancieros is map
         && data.modulos is map && data.inteligenciaArtificial is map
         && data.auditoria is map;
     }

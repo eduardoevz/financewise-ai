@@ -28,6 +28,25 @@ import type { FinancialPeriod } from './types';
  */
 export const normalizeKey = (k: string): string => normalizeAccountText(k);
 
+export function findReportedAccount(period: FinancialPeriod, patterns: (string | RegExp)[]): number | undefined {
+    const entries = Object.entries(period).filter(([, value]) => Number.isFinite(value));
+    const exact = entries.find(([name]) => patterns.some(
+        (pattern) => typeof pattern === 'string' && normalizeKey(pattern) === normalizeKey(name)
+    ));
+    return (exact ?? entries.find(([name]) => isAccountMatch(name, patterns)))?.[1];
+}
+
+export function getReportedNetIncome(period: FinancialPeriod): number | undefined {
+    const profit = findReportedAccount(period, FINANCIAL_ACCOUNT_PATTERNS.utilidadNeta);
+    if (profit !== undefined) return profit;
+    const beforeTax = findReportedAccount(period, FINANCIAL_ACCOUNT_PATTERNS.utilidadAntesImpuestos);
+    const taxRows = Object.fromEntries(Object.entries(period).filter(
+        ([name]) => !isAccountMatch(name, FINANCIAL_ACCOUNT_PATTERNS.utilidadAntesImpuestos)
+    ));
+    const tax = findReportedAccount(taxRows, FINANCIAL_ACCOUNT_PATTERNS.impuestos);
+    return beforeTax === undefined || tax === undefined ? undefined : beforeTax - Math.abs(tax);
+}
+
 /**
  * Busca y extrae el valor monetario de una cuenta dentro de un periodo contable.
  * 

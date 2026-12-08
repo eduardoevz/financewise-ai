@@ -53,7 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           console.error('Error in onAuthStateChanged profile resolution:', error);
         }
         if (currentRevision !== revision || auth.currentUser?.uid !== firebaseUser.uid) return;
-        setUser({ ...firebaseUser, profile });
+        setUser({ ...firebaseUser, getIdToken: firebaseUser.getIdToken.bind(firebaseUser), profile });
       } else {
         setUser(null);
       }
